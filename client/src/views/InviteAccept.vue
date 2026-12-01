@@ -56,8 +56,9 @@
       <div v-else class="error">{{ error || 'Ссылка недействительна, истекла или уже использована' }}</div>
 
       <div v-if="actionError" class="error">{{ actionError }}</div>
-
-      <button v-if="done" class="btn primary" @click="goHome">Перейти к устройствам</button>
+      <button v-if="!loading && invite" type="button" class="btn decline" :disabled="busy" @click="goHome">
+        Отказаться
+      </button>
     </div>
   </div>
 </template>
@@ -78,7 +79,6 @@ const router = useRouter()
 const invite = ref(null)
 const loading = ref(true)
 const busy = ref(false)
-const done = ref(false)
 const error = ref('')
 const actionError = ref('')
 const username = ref('')
@@ -141,7 +141,7 @@ async function accept() {
   actionError.value = ''
   try {
     await acceptInvite(token.value)
-    done.value = true
+    await router.replace('/')
   } catch (e) {
     actionError.value = acceptErrorText(e)
   } finally {
@@ -217,7 +217,7 @@ function yandexContext() {
 }
 
 function goHome() {
-  router.push('/')
+  router.replace('/')
 }
 </script>
 
@@ -236,6 +236,7 @@ h1 { color: var(--text-strong); font-size: 1.4rem; margin-bottom: 1.25rem; }
 .eye { position: absolute; right: 0.4rem; top: 0.3rem; }
 .btn { padding: 0.7rem 1rem; border: none; border-radius: 8px; font-size: 0.95rem; cursor: pointer; }
 .btn.primary { width: 100%; background: var(--success); color: #fff; margin-top: 0.75rem; }
+.btn.decline { width: 100%; margin-top: 0.75rem; background: #facc15; color: #222; }
 .btn.ghost { background: transparent; color: var(--text-dim); padding: 0.3rem 0.5rem; font-size: 1rem; }
 .btn:disabled { opacity: 0.6; }
 .divider { display: flex; align-items: center; gap: 0.6rem; margin: 1rem 0 0.2rem; color: var(--muted-fg);

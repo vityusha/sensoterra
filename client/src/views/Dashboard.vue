@@ -4,6 +4,10 @@
       <div class="header-top">
         <h2>Устройства</h2>
         <HeaderActions account-first>
+          <button v-if="auth.user?.role === 'USER'" type="button" role="menuitem" aria-haspopup="dialog" @click="inviteDialog = true">
+            <DeviceSharingIcon kind="invite" class="menu-icon" />
+            Принять приглашение
+          </button>
           <button role="menuitem" @click="openApDialog">
             <svg class="menu-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/>
@@ -99,10 +103,10 @@
           </div>
           <div v-if="filteredBlocks.length === 0" class="empty small">По ID ничего не найдено</div>
           <div class="device-list" v-else>
-            <div class="device-card" v-for="d in pagedBlocks" :key="d.chipId"
+            <div class="device-card block-card" v-for="d in pagedBlocks" :key="d.chipId"
               :class="{ locked: isLocked(d.chipId), trusted: adminTrustedDevice(d.chipId) }"
               @click="$router.push(`/device/${d.chipId}`)">
-              <div class="device-icon block">
+              <div class="device-icon sensor">
                 <span class="status-dot" :class="isOnline(d.chipId) ? 'online' : 'offline'"></span>
                 B
               </div>
@@ -150,7 +154,7 @@
               :class="{ error: s.conflict }"
               @click="openBlockSensor(s)"
             >
-              <div class="device-icon" :class="s.conflict ? 'conflict' : 'block'">
+              <div class="device-icon" :class="s.conflict ? 'conflict' : 'sensor'">
                 {{ s.conflict ? '!' : 'SB' }}
               </div>
               <div class="device-info">
@@ -218,6 +222,17 @@
       </section>
     </template>
 
+    <DeviceSharingDialog v-if="inviteDialog" open kind="invite" title="Принять приглашение" @close="closeInviteDialog">
+      <form class="invite-link-form" @submit.prevent="openInviteLink">
+        <label for="received-invite">Ссылка от владельца устройства</label>
+        <input id="received-invite" v-model="inviteLink" type="url" required autocomplete="off" spellcheck="false"
+          @input="inviteLinkError = ''" />
+        <p v-if="inviteLinkError" role="alert">{{ inviteLinkError }}</p>
+        <div class="modal-actions">
+          <button type="submit" class="btn small save">Открыть</button>
+        </div>
+      </form>
+    </DeviceSharingDialog>
     <div v-if="apDialog" class="modal-overlay" @click.self="apDialog = false">
       <div class="modal">
         <h3>Настройка в AP режиме</h3>
@@ -259,6 +274,8 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import DeviceSharingDialog from '../components/DeviceSharingDialog.vue'
+import DeviceSharingIcon from '../components/DeviceSharingIcon.vue'
 import Paginator from '../components/Paginator.vue'
 import HeaderActions from '../components/HeaderActions.vue'
 import { usePager } from '../composables/usePager'
@@ -369,6 +386,32 @@ const conflictDialog = ref(null)
 const keepBlockId = ref(null)
 const resolving = ref(false)
 const apDialog = ref(false)
+const inviteDialog = ref(false)
+const inviteLink = ref('')
+const inviteLinkError = ref('')
+
+function closeInviteDialog() {
+  inviteDialog.value = false
+  inviteLink.value = ''
+  inviteLinkError.value = ''
+}
+
+function openInviteLink() {
+  let url
+  try {
+    url = new URL(inviteLink.value.trim())
+  } catch {
+    inviteLinkError.value = 'Вставьте полную ссылку-приглашение.'
+    return
+  }
+  const token = /^\/invite\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname)?.[1]
+  if (url.origin !== window.location.origin || !token) {
+    inviteLinkError.value = 'Нужна ссылка-приглашение для этого сервера SensoTerra.'
+    return
+  }
+  closeInviteDialog()
+  router.push({ name: 'invite', params: { token } })
+}
 
 function openApDialog() {
   apDialog.value = true
@@ -809,7 +852,7 @@ h2 { color: var(--text-strong); margin: 0; }
 .trust-badge.view { color: var(--text-faint); }
 .admin-access-banner { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.75rem; border: 1px solid var(--warn); border-left-width: 4px; border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; background: var(--bg-card); font-size: 0.85rem; line-height: 1.45; }
 .admin-access-text b { color: var(--warn); }
-.device-card.locked .device-name { color: var(--warn); }
+.device-card.locked:not(.block-card) .device-name { color: var(--warn); }
 .empty.small { padding: 1rem; font-size: 0.85rem; }
 .section { margin-bottom: 2rem; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; }
@@ -825,8 +868,8 @@ h2 { color: var(--text-strong); margin: 0; }
 .device-card.error { border: 1px solid var(--danger); }
 .device-card.error:hover { background: var(--bg-accent); }
 .device-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.1rem; color: #fff; flex-shrink: 0; position: relative; }
-.device-icon.block { background: var(--tag-bg-ok); }
-.device-icon.sensor { background: var(--tag-bg); }
+.device-icon.sensor { background: #3276a3; }
+[data-theme="light"] .device-icon.sensor { background: var(--tag-bg-ok); color: var(--text-strong); }
 .device-icon.conflict { background: var(--bg-accent); }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; position: absolute; top: 4px; right: 4px; }
 .status-dot.online { background: var(--success); }
@@ -837,8 +880,7 @@ h2 { color: var(--text-strong); margin: 0; }
 .device-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
 .sensor-config { margin-top: 0.35rem; }
 .config-text { font-size: 0.7rem; color: var(--tag-text); font-family: inherit; }
-.tag { font-size: 0.7rem; padding: 0.15rem 0.45rem; border-radius: 4px; background: var(--tag-bg); color: var(--tag-text); }
-.tag.block-tag { background: var(--tag-bg-ok); color: var(--tag-text-ok); }
+.device-tags .tag { font-size: 0.7rem; color: var(--text-muted); }
 .device-type { color: var(--danger); font-size: 0.75rem; margin-top: 0.3rem; }
 .device-chip { color: var(--text-faint); font-size: 0.75rem; font-family: monospace; }
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 1rem; }
@@ -851,6 +893,10 @@ h2 { color: var(--text-strong); margin: 0; }
 .opt-label { color: var(--text); font-size: 0.85rem; }
 .opt-warn { color: var(--danger); font-size: 0.7rem; margin-left: auto; text-align: right; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+.invite-link-form { display: grid; gap: 0.5rem; }
+.invite-link-form .modal-actions { justify-content: center; }
+.invite-link-form input { width: 100%; padding: 0.5rem; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 1rem; }
+.invite-link-form [role="alert"] { color: var(--danger); }
 .ap-actions .btn { min-height: 2.5rem; padding: 0.45rem 0.9rem; }
 .user-filter-banner { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; background: var(--banner-bg); border: 1px solid var(--banner-border); border-radius: 12px; padding: 0.6rem 1rem; margin-bottom: 1rem; }
 .user-filter-text { color: var(--banner-text); font-size: 0.85rem; min-width: 0; overflow-wrap: anywhere; }

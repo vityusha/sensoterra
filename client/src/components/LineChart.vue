@@ -50,7 +50,9 @@ const offlinePlugin = {
     const xScale = chart.scales.x
     if (!ctx || !chartArea || !xScale) return
     ctx.save()
-    ctx.fillStyle = 'rgba(160,62,62,0.20)'
+    ctx.fillStyle = document.documentElement.dataset.theme === 'light'
+      ? 'rgba(160,62,62,0.20)'
+      : 'rgba(242,105,105,0.46)'
     for (const it of list) {
       const f = new Date(it.from).getTime()
       const t = new Date(it.to).getTime()
