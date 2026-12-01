@@ -49,6 +49,10 @@
               </svg>
               Показ измерений
             </button>
+            <button v-if="pageReady && isIndividual && canManageAccess" type="button" role="menuitem" aria-haspopup="dialog" @click="sharingDialog = 'location'">
+              <DeviceSharingIcon kind="location" class="menu-icon" />
+              Местоположение
+            </button>
             <button v-if="pageReady && isIndividual && accessList.length" type="button" role="menuitem" aria-haspopup="dialog" @click="sharingDialog = 'access'">
               <DeviceSharingIcon kind="access" class="menu-icon" />
               Доступ
@@ -129,6 +133,7 @@
       </section>
 
       <template v-if="isIndividual">
+        <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId" @close="sharingDialog = null" />
         <DeviceSharingDialog v-if="canInvite" kind="invite" title="Приглашение" :open="sharingDialog === 'invite'" @close="sharingDialog = null">
           <InvitePanel :chip-id="chipId" eternal />
         </DeviceSharingDialog>
@@ -183,6 +188,14 @@
           @update:selection="applyTimelineSelection"
         />
         <div v-if="chartSections.length || !measurement" class="range-hint">Выделите период на графике мышью или пальцем</div>
+        <div v-if="weatherField" class="weather-options">
+          <label><input v-model="showWeather" type="checkbox" /> Показать данные Copernicus</label>
+          <small v-if="showWeather">
+            Источник: Copernicus Climate Change Service (C3S), <a href="https://doi.org/10.24381/ee82e357" target="_blank" rel="noopener">ERA5‑Land</a>.
+            Данные изменены. <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+          </small>
+          <small v-if="showWeather && weatherMessage" role="status">{{ weatherMessage }}</small>
+        </div>
         <div v-if="loading" class="empty small" role="status"><span class="loading-label">Загрузка…</span></div>
         <template v-else-if="measurement ? chartSections.length : rows.length">
           <div class="chart-section" v-for="che in chartSections" :key="che.key">
@@ -294,12 +307,13 @@
 <script setup>
 import DeviceSharingDialog from '../components/DeviceSharingDialog.vue'
 import DeviceSharingIcon from '../components/DeviceSharingIcon.vue'
+import DeviceLocationDialog from '../components/DeviceLocationDialog.vue'
 import HeaderActions from '../components/HeaderActions.vue'
 import PageLoadState from '../components/PageLoadState.vue'
 import DeviceNameField from '../components/DeviceNameField.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getSensorCatalog, getSensorTelemetry, getSensorErrors, getSensorFirstMessage, getDevice, listDeviceAccess, grantDeviceAccess, revokeDeviceAccess, saveSensorCalibration, getMoistureScale, getSensorScales, getSensorThreshold, getDeviceKey, regenerateDeviceKey, listAlarms } from '../api/auth'
+import { api, getSensorCatalog, getSensorTelemetry, getSensorErrors, getSensorFirstMessage, getDevice, listDeviceAccess, grantDeviceAccess, revokeDeviceAccess, saveSensorCalibration, getMoistureScale, getSensorScales, getSensorThreshold, getDeviceKey, regenerateDeviceKey, listAlarms } from '../api/auth'
 import { auth, deviceAccess, rememberDeviceAccess, rememberDeviceOwner, isOwnerRole } from '../store/auth'
 import { getIndividualName, setIndividualName, getBlockName, getFieldName, getFieldUnit, isFieldHidden, toggleField, getFieldY, setFieldY, fieldKeys } from '../store/settings'
 import { pushNotification, connectWs } from '../store/notifications'
@@ -801,6 +815,39 @@ const charts = computed(() => [
 ])
 
 const measurement = computed(() => charts.value.find(chart => chart.key === route.params.fieldKey))
+const weatherField = computed(() => Number(sensorType.value) === 0
+  ? { v1: 'temperature', v2: 'humidity' }[measurement.value?.key]
+  : undefined)
+const showWeather = ref(false)
+const weatherPoints = ref([])
+const weatherMessage = ref('')
+
+watch([showWeather, weatherField, resolvedDeviceId, statsXMin, statsXMax],
+  async ([enabled, field, deviceId, from, to], previous, onCleanup) => {
+    weatherPoints.value = []
+    weatherMessage.value = ''
+    if (!enabled || !field || deviceId == null || from == null || to == null || from >= to) return
+    if (to - from > 366 * 86400000) {
+      weatherMessage.value = 'Для данных Copernicus выберите период до 366 дней.'
+      return
+    }
+    const request = new AbortController()
+    onCleanup(() => request.abort())
+    weatherMessage.value = 'Загрузка данных Copernicus…'
+    try {
+      const { data } = await api.get(`/devices/${deviceId}/air-weather`, {
+        params: { from: new Date(from).toISOString(), to: new Date(to).toISOString() },
+        signal: request.signal,
+      })
+      if (request.signal.aborted) return
+      weatherPoints.value = data.points
+      weatherMessage.value = data.status === 'archive-unavailable' ? 'Архив Copernicus ещё не подключён.'
+        : data.status === 'location-unavailable' ? 'Для этого периода нет сохранённых координат.'
+        : data.points.length ? '' : 'За этот период в архиве нет данных Copernicus.'
+    } catch {
+      if (!request.signal.aborted) weatherMessage.value = 'Не удалось загрузить данные Copernicus.'
+    }
+  })
 const lastFieldReading = ref(null)
 
 watch([measurement, lastAny, resolvedDeviceId], async ([chart, newest, deviceId], previous, onCleanup) => {
@@ -852,7 +899,8 @@ const cellCharts = computed(() => charts.value.filter(c => {
 /** Графики-секции: BatLoad не рисуется отдельно, а входит в график батареи. */
 const chartSections = computed(() => {
   const chart = measurement.value
-  if (chart) return rows.value.some(row => hasValue(chart, row)) ? [chart] : []
+  if (chart) return rows.value.some(row => hasValue(chart, row))
+    || (weatherField.value && weatherPoints.value.length) ? [chart] : []
   return availableCharts.value.filter(c => !c.onBattery)
 })
 
@@ -913,6 +961,20 @@ function chartData(che) {
 /** На графике батареи второй линией — BatLoad (нагрузка), если по датчику есть. */
 function chartDatasets(che) {
   const ds = [{ label: label(che.key), data: chartData(che), color: che.color }]
+  if (che.key === measurement.value?.key && weatherField.value && weatherPoints.value.length) {
+    const labels = []
+    const data = []
+    for (const point of weatherPoints.value) {
+      const previous = labels.at(-1)
+      if (previous && Date.parse(point.time) - Date.parse(previous) > 3600000) {
+        labels.push(new Date(Date.parse(previous) + 3600000).toISOString())
+        data.push(null)
+      }
+      labels.push(point.time)
+      data.push(point[weatherField.value])
+    }
+    ds.push({ label: 'Copernicus ERA5‑Land', labels, data, color: '#527fe0' })
+  }
   if (che.key === 'battery' && !measurement.value) {
     const bl = availableCharts.value.find(c => c.key === 'batload')
     if (bl) ds.push({ label: label('batload'), data: chartData(bl), color: bl.color })
@@ -1208,6 +1270,7 @@ onUnmounted(() => {
 .header-top { display: flex; align-items: center; gap: 0.75rem; }
 .header-top h2 { color: var(--text-strong); flex: 1; margin: 0; }
 .measurement-heading { flex: 1; min-width: 0; }
+.weather-options { display: grid; gap: 0.4rem; margin-block: 0.75rem; }
 .measurement-heading p { margin-top: 0.25rem; color: var(--text-muted); overflow-wrap: anywhere; }
 .header-meta { display: flex; justify-content: flex-start; margin-top: 0.35rem; }
 .type-tag { font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 4px; background: var(--tag-bg); color: var(--tag-text); }

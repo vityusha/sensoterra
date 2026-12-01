@@ -117,7 +117,7 @@ sensoterra-server admin list                       list admins and their 2FA sta
 
 Run it as `docker compose exec server /app/bin/sensoterra-server admin ...` or `./gradlew run --args="admin ..."`. The database schema must exist (start the server once so Flyway runs).
 
-Every admin signs in with a second factor (TOTP): on the first sign-in the login page shows a QR code for an authenticator app (Google Authenticator, Yandex Key, Aegis, 1Password, ...) and then ten one-time recovery codes. Google/Yandex sign-in of an admin asks for the code too. Admin sessions are short: a token lives 1 hour (renewed while active) and the session ends 12 hours after sign-in. Admin sign-ins and admin actions are listed at the bottom of the users page.
+Every admin signs in with a second factor (TOTP): on the first sign-in the login page shows a QR code for an authenticator app (Google Authenticator, Yandex Key, Aegis, 1Password, ...) and then ten one-time recovery codes. Google/Yandex sign-in of an admin asks for the code too. Admin sessions are short: the token and session expire within 30 minutes of sign-in. Admin sign-ins and admin actions are listed at the bottom of the users page.
 
 For local development the second factor can be switched off with `SENSOTERRA_ADMIN_MFA=false`; the `prod` profile ignores it and refuses to start if 2FA is disabled any other way.
 
@@ -165,6 +165,18 @@ Database settings use `DB_URL`, `DB_USER`, and `DB_PASSWORD`. `SENSOTERRA_ADMIN_
 Google sign-in is disabled by default. Enable it with `GOOGLE_OAUTH_ENABLED=true` and set `GOOGLE_CLIENT_ID`.
 
 Yandex ID sign-in is disabled by default too. Create an app at [oauth.yandex.ru](https://oauth.yandex.ru/) (platform "Web services"), grant it access to the login and the email address, and add `<site origin>/oauth/yandex` as a Redirect URI (e.g. `http://localhost:3000/oauth/yandex` for local development). Then set `YANDEX_OAUTH_ENABLED=true`, `YANDEX_CLIENT_ID` and `YANDEX_CLIENT_SECRET`. The server exchanges the code itself, so the secret stays on the server.
+
+## Local Copernicus archive
+
+To test the weather overlay, download a NetCDF point time series from [ERA5-Land in the Climate Data Store](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land-timeseries?tab=download). Use **Location selection**, select **2m temperature** and **2m dewpoint temperature**, and choose dates covered by the saved device location. CDS requires signing in and accepting the dataset licence. Recent days can be missing because the dataset is published with a delay.
+
+Extract the NetCDF file if the download is an archive. Set `SENSOTERRA_ERA5_LAND_DIRECTORY` in the server environment to the directory containing the file and restart the server. Name each file `<latitude>_<longitude>.nc`, using the nearest 0.1° grid point and one decimal place (for example, `59.9_30.3.nc`). Devices in the same grid cell share the file. Use a single file covering the desired period for each grid point.
+
+On a sensor's air temperature or air humidity statistics page, enable **Показать данные Copernicus**. For each hour the overlay uses the location that was effective at that time. Samples before the first saved location are excluded.
+
+For automatic updates, sign in to CDS, accept the ERA5-Land licence and set `SENSOTERRA_CDS_API_KEY` in the server environment (or in the ignored local `.env`). Use the personal API token from [CDS API setup](https://cds.climate.copernicus.eu/how-to-api). Leave the key empty to use the archive without automatic downloads. Docker Compose stores downloads in its `era5-land` volume. For host-side Gradle, also set `SENSOTERRA_ERA5_LAND_DIRECTORY` to a writable directory outside the build output.
+
+The downloader sends rounded 0.1° grid coordinates and date ranges to CDS, sharing one monthly file among devices in the same cell. It checks for updates once an hour, requests data through six days before the current UTC date, and fills up to a year of history covered by saved locations. NetCDF downloads appear on the graph after the CDS job completes.
 
 ## Repository layout
 

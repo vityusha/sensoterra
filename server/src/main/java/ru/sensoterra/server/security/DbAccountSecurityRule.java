@@ -24,7 +24,7 @@ import java.util.List;
 /**
  * Checks the account in the database before the annotation rules run.
  * <p>
- * A JWT lives 24 hours and carries the role it was issued with. Without this rule a
+ * A JWT carries the role it was issued with for its lifetime. Without this rule a
  * disabled, deleted or demoted admin keeps passing {@code @Secured("ADMIN")} with an old
  * token until it expires (create admins, delete devices). Here:
  * <ul>

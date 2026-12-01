@@ -90,6 +90,8 @@ jpa:
         show_sql: false
 
 sensoterra:
+  cds-api-key: ${SENSOTERRA_CDS_API_KEY:}
+  era5-land-directory: ${SENSOTERRA_ERA5_LAND_DIRECTORY:}
   security:
     # TOTP second factor for every ADMIN account. false = no code step (local development only);
     # the prod environment refuses to start with false (AdminMfaService).

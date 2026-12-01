@@ -13,6 +13,7 @@ FROM eclipse-temurin:21.0.8_9-jre
 RUN useradd --system --create-home --home-dir /app sensoterra
 WORKDIR /app
 COPY --from=build --chown=sensoterra:sensoterra /src/build/install/sensoterra-server ./
+RUN install -d -o sensoterra -g sensoterra /app/era5-land
 USER sensoterra
 EXPOSE 8080
 ENTRYPOINT ["/app/bin/sensoterra-server"]

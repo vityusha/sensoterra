@@ -46,6 +46,10 @@ services:
       YANDEX_OAUTH_ENABLED: ${YANDEX_OAUTH_ENABLED:-false}
       YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID:-}
       YANDEX_CLIENT_SECRET: ${YANDEX_CLIENT_SECRET:-}
+      SENSOTERRA_CDS_API_KEY: ${SENSOTERRA_CDS_API_KEY:-}
+      SENSOTERRA_ERA5_LAND_DIRECTORY: /app/era5-land
+    volumes:
+      - era5-land:/app/era5-land
     healthcheck:
       # GET /health over bash /dev/tcp (the JRE image has no curl): 200 = DB up (MQTT may be DEGRADED).
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
@@ -67,3 +71,4 @@ services:
 
 volumes:
   timescale-data:
+  era5-land:

@@ -267,7 +267,7 @@ const series = computed(() => {
   // Omit samples during service downtime or device offline intervals.
   const datasets = props.datasets.map(d => {
     const pts = (d.data || []).map((y, i) => {
-      const t = props.labels?.[i]
+      const t = (d.labels ?? props.labels)?.[i]
       const x = t ? new Date(t).getTime() : null
       return { x, y }
     }).filter(pt => {
@@ -416,7 +416,7 @@ function buildChart() {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
-      interaction: { mode: 'index', intersect: false, enabled: tipOn },
+      interaction: { mode: props.datasets.some(d => d.labels) ? 'nearest' : 'index', intersect: false, enabled: tipOn },
       plugins: {
         downtime: { downtimes: bgBreaks.value },
         offline: { intervals: offlineClipped.value },
@@ -429,7 +429,12 @@ function buildChart() {
             title: (items) => {
               const x = items?.[0]?.parsed?.x
               const marker = props.timeline ? props.markers.find(item => item.x === x) : null
-              return marker?.title || tickLabel(x)
+              const time = marker?.title || tickLabel(x)
+              if (props.timeline || props.yTickMap || !time) return time
+              const values = items
+                .filter(item => Number.isFinite(item.parsed?.y))
+                .map(item => String(Math.round(item.parsed.y * 100) / 100))
+              return values.length ? `${values.join(' · ')}/${time}` : time
             },
             label: (item) => {
               const marker = props.timeline ? props.markers.find(entry => entry.x === item?.parsed?.x) : null
