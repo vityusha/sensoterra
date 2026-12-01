@@ -295,7 +295,7 @@ public class AuthController {
      * exists and is enabled.
      * <p>
      * The original login time travels in the auth_time claim; after
-     * SessionTokens.maxSessionSeconds (30 days, 12 h for admins) the refresh is refused (401) and the user must sign in again — a stolen token can't be
+     * SessionTokens.maxSessionSeconds (30 days, 30 min for admins) the refresh is refused (401) and the user must sign in again — a stolen token can't be
      * kept alive forever.
      */
     @Post("/refresh")

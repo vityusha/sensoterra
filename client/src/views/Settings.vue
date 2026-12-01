@@ -14,15 +14,19 @@
       </label>
       <div class="theme-color-row">
         <label for="theme-bg-color">Цвет фона</label>
-        <input
+        <button
           id="theme-bg-color"
           class="theme-color"
-          type="color"
-          :value="bgColor"
-          @input="onBgColorChange($event.target.value)"
-        />
+          type="button"
+          aria-label="Выбрать цвет фона"
+          :aria-expanded="bgPickerOpen"
+          :style="{ backgroundColor: bgColor }"
+          @click="bgPickerOpen = !bgPickerOpen"
+        ></button>
         <button v-if="isCustomBg" class="btn small secondary" @click="resetBgColor">Сбросить</button>
       </div>
+      <BackgroundColorPicker v-if="bgPickerOpen" :key="bgColor" :initial-color="bgColor"
+        @apply="onBgColorChange" @cancel="bgPickerOpen = false" />
       <p class="hint">
         Карточки, поля, границы и кнопки подстраиваются под оттенок фона, а текст и акценты
         автоматически выбираются контрастными. Цвет запоминается отдельно для светлой и тёмной темы.
@@ -153,6 +157,7 @@
 <script setup>
 import { backFromAccountPage } from '../utils/accountNavigation'
 import HeaderActions from '../components/HeaderActions.vue'
+import BackgroundColorPicker from '../components/BackgroundColorPicker.vue'
 import { reactive, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { settings, getChartTooltipMode, setChartTooltipMode, getTheme, setTheme, getBgColor, setBgColor, isVaccHidden, setVaccVisible, isFieldHidden, toggleField, getBlockName, getIndividualName, fieldKeys, fieldLabel, fieldUnit, defaultLabel, defaultUnit, setFields, saveDefaults, applyDefaults } from '../store/settings'
@@ -174,6 +179,7 @@ const sensors = ref([])
 const tooltipMode = ref('auto')
 const isLight = ref(false)
 const bgColor = ref('#00374a')
+const bgPickerOpen = ref(false)
 const isCustomBg = ref(false)
 
 function deviceLabel(d) {
@@ -411,6 +417,7 @@ function onThemeChange(v) {
 
 function onBgColorChange(v) {
   if (!/^#[0-9a-f]{6}$/i.test(v)) return
+  bgPickerOpen.value = false
   bgColor.value = v
   isCustomBg.value = true
   setBgColor(v)
@@ -451,6 +458,7 @@ function onTooltipMode(v) {
 .theme-color-row { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; margin-top: 0.8rem; }
 .theme-color-row label { color: var(--text-muted); font-size: 0.8rem; }
 .theme-color { width: 3rem; height: 2rem; padding: 0.15rem; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--bg-card); cursor: pointer; }
+[data-theme="dark"] .theme-color { border-color: #8c8c8c; }
 .field-input-text { flex: 1; color: var(--text-sub); font-size: 0.85rem; }
 .hint { color: var(--muted-fg); font-size: 0.78rem; line-height: 1.4; margin: 0.5rem 0 0; }
 .admin-defaults { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px dashed var(--divider); }

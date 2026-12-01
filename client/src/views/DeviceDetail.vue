@@ -7,6 +7,10 @@
         {{ isOnline ? 'онлайн' : 'офлайн' }}
       </span>
       <HeaderActions>
+        <button v-if="pageReady && canManageAccess && (isBlock || device?.deviceType === 'INDIVIDUAL_SENSOR')" type="button" role="menuitem" aria-haspopup="dialog" @click="sharingDialog = 'location'">
+          <DeviceSharingIcon kind="location" class="menu-icon" />
+          Местоположение
+        </button>
         <button v-if="pageReady && accessList.length" type="button" role="menuitem" aria-haspopup="dialog" @click="sharingDialog = 'access'">
           <DeviceSharingIcon kind="access" class="menu-icon" />
           Доступ
@@ -18,6 +22,7 @@
       </HeaderActions>
     </div>
     <div class="device-id">ID: {{ chipId }}</div>
+    <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId" :block="isBlock" @close="sharingDialog = null" />
 
     <PageLoadState v-if="!pageReady" :error="pageError" @retry="loadPage" />
     <template v-else>
@@ -282,7 +287,7 @@
             />
             <div class="range-hint">Выделите период на графике мышью или пальцем</div>
             <div class="chart-section" v-if="relayStatsData[activeRelay.relayNumber]?.states?.length" @click.stop>
-              <LineChart :labels="relayStatsData[activeRelay.relayNumber].labels" :datasets="[{ label: relayName(activeRelay), data: relayStatsData[activeRelay.relayNumber].states, color: '#f39c12', fill: true, stepped: true }]" :zone-offset="device?.tzOffsetMinutes" :downtimes="downtimes" :offline="offlineIntervals" :y-min="0" :y-max="1" :y-step="1" :y-tick-map="{ 0: 'выкл', 1: 'вкл' }" :x-min="relayStatsData[activeRelay.relayNumber].startMs" :x-max="relayStatsData[activeRelay.relayNumber].endMs" selectable @select-range="applyRelayRange(activeRelay, $event)" />
+              <LineChart :labels="relayStatsData[activeRelay.relayNumber].labels" :datasets="[{ label: relayName(activeRelay), data: relayStatsData[activeRelay.relayNumber].states, color: '#f39c12', fill: true, stepped: true }]" :zone-offset="device?.tzOffsetMinutes" :downtimes="downtimes" :offline="offlineIntervals" :continuous="true" :y-min="0" :y-max="1" :y-step="1" :y-tick-map="{ 0: 'выкл', 1: 'вкл' }" :x-min="relayStatsData[activeRelay.relayNumber].startMs" :x-max="relayStatsData[activeRelay.relayNumber].endMs" selectable @select-range="applyRelayRange(activeRelay, $event)" />
             </div>
             <div class="empty small" v-else>Нет переключений за выбранный период</div>
           </div>
@@ -383,6 +388,7 @@
 <script setup>
 import DeviceSharingDialog from '../components/DeviceSharingDialog.vue'
 import DeviceSharingIcon from '../components/DeviceSharingIcon.vue'
+import DeviceLocationDialog from '../components/DeviceLocationDialog.vue'
 import HeaderActions from '../components/HeaderActions.vue'
 import PageLoadState from '../components/PageLoadState.vue'
 import DeviceNameField from '../components/DeviceNameField.vue'
@@ -650,6 +656,8 @@ const relayBaseFromMs = ref({})
 const relayBaseToMs = ref({})
 const relaySelection = ref({})
 const relayStatsData = ref({})
+const relayFollowsNow = {}
+const relayStatsRequests = new Map()
 
 function relayName(r) {
   return r?.name ? `${r.name}` : `R${r.relayNumber}`
@@ -692,14 +700,18 @@ function ensureRelayBase(rn) {
 
 async function loadRelayStats(r) {
   const rn = r.relayNumber
+  const request = Symbol()
+  relayStatsRequests.set(rn, request)
   await ensureDowntimes()
+  if (relayStatsRequests.get(rn) !== request) return
   ensureRelayBase(rn)
   const since = relaySince(rn)
   const to = relayTo(rn)
   let rows = []
   try {
     rows = await getRelayTelemetry(Number(chipId), rn, since || undefined, to || undefined)
-  } catch { /* ignore */ }
+  } catch { return }
+  if (relayStatsRequests.get(rn) !== request) return
   rows.sort((a, b) => new Date(a.time) - new Date(b.time))
   const switches = []
   let prev = null
@@ -711,6 +723,10 @@ async function loadRelayStats(r) {
   }
   const startMs = relayActiveFrom(rn) ?? (switches.length ? new Date(switches[0].time).getTime() : null)
   const endMs = relayActiveTo(rn) ?? (switches.length ? new Date(switches[switches.length - 1].time).getTime() : null)
+  const last = switches.at(-1)
+  if (last && endMs > Date.parse(last.time)) {
+    switches.push({ time: new Date(endMs).toISOString(), state: last.state })
+  }
   relayStatsData.value[rn] = {
     labels: switches.map(x => x.time),
     states: switches.map(x => x.state),
@@ -719,12 +735,24 @@ async function loadRelayStats(r) {
   }
 }
 
+function refreshOpenRelayStats() {
+  const relay = activeRelay.value
+  if (!relay) return
+  const rn = relay.relayNumber
+  if (!relayStatsOpen.value[rn] || !relayFollowsNow[rn] || relaySelection.value[rn]) return
+  const period = presetWindowMs(relayRangeVal.value[rn] || '24h')
+  relayBaseFromMs.value[rn] = period.from
+  relayBaseToMs.value[rn] = period.to
+  return loadRelayStats(relay)
+}
+
 async function toggleRelayStats(r) {
   const rn = r.relayNumber
   relayStatsOpen.value[rn] = !relayStatsOpen.value[rn]
   if (relayStatsOpen.value[rn]) {
     if (!relayRangeVal.value[rn]) relayRangeVal.value[rn] = '24h'
     if (relayBaseFromMs.value[rn] == null) {
+      relayFollowsNow[rn] = true
       const w = presetWindowMs(relayRangeVal.value[rn])
       relayBaseFromMs.value[rn] = w.from
       relayBaseToMs.value[rn] = w.to
@@ -736,6 +764,7 @@ async function toggleRelayStats(r) {
 
 async function selectRelayRange(r, v) {
   const rn = r.relayNumber
+  relayFollowsNow[rn] = true
   relayRangeVal.value[rn] = v
   relaySelection.value[rn] = null
   const w = presetWindowMs(v)
@@ -749,6 +778,7 @@ async function applyRelayCustom(r) {
   const fromMs = zoneInputToMs(relayCustomFrom.value[rn], device.value?.tzOffsetMinutes)
   const toMs = zoneInputToMs(relayCustomTo.value[rn], device.value?.tzOffsetMinutes)
   if (fromMs == null || toMs == null || toMs <= fromMs) return
+  relayFollowsNow[rn] = false
   relayRangeVal.value[rn] = 'custom'
   relaySelection.value[rn] = null
   relayBaseFromMs.value[rn] = fromMs
@@ -790,13 +820,15 @@ async function shiftRelayRange(r, direction) {
   const to = relayBaseToMs.value[rn]
   if (from == null || to == null) return
   const width = to - from
+  const now = Date.now()
   let nextFrom = from + direction * width
   let nextTo = to + direction * width
-  if (direction > 0 && nextTo > Date.now()) {
-    nextTo = Date.now()
+  if (direction > 0 && nextTo > now) {
+    nextTo = now
     nextFrom = nextTo - width
   }
   if (nextFrom === from && nextTo === to) return
+  relayFollowsNow[rn] = relayRangeVal.value[rn] !== 'custom' && nextTo === now
   relayBaseFromMs.value[rn] = nextFrom
   relayBaseToMs.value[rn] = nextTo
   relaySelection.value[rn] = null
@@ -1213,6 +1245,7 @@ async function refreshLive() {
     nowTick.value = Date.now()
     // Появился или пропал датчик — догружаем калибровки и шкалы полным load().
     if (before !== after) await load()
+    await refreshOpenRelayStats()
   } catch { /* оплата/закрытый блок/сеть — молча ждём следующий тик */ } finally {
     liveBusy = false
   }

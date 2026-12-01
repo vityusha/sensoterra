@@ -308,6 +308,9 @@ label:has(> input[type='checkbox']) {
   border: 1px solid #fff;
   border-radius: 2px;
 }
+[data-theme="light"] .pct-color {
+  border-color: #454545;
+}
 .loading-label {
   position: fixed;
   inset: 0;

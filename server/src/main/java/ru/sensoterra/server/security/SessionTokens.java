@@ -28,11 +28,11 @@ import java.util.Map;
 public class SessionTokens {
 
     /** JWT lifetime: an idle session expires after this; active clients refresh before it. */
-    public static final int TOKEN_TTL_SECONDS = 24 * 3600;
+    public static final int TOKEN_TTL_SECONDS = 7 * 24 * 3600;
     /** Absolute session limit counted from the login, however active the user is. */
     public static final long MAX_SESSION_SECONDS = 30L * 24 * 3600;
-    public static final int ADMIN_TOKEN_TTL_SECONDS = 3600;
-    public static final long ADMIN_MAX_SESSION_SECONDS = 12L * 3600;
+    public static final int ADMIN_TOKEN_TTL_SECONDS = 30 * 60;
+    public static final long ADMIN_MAX_SESSION_SECONDS = ADMIN_TOKEN_TTL_SECONDS;
     /** Claim with the original login time (epoch seconds), kept across refreshes. */
     public static final String AUTH_TIME_CLAIM = "auth_time";
     /** Set on admin tokens issued after the second factor (or with 2FA switched off in dev). */
@@ -46,10 +46,15 @@ public class SessionTokens {
 
     /** New session from a fresh login. */
     public String issue(AppUser user, boolean mfa) {
-        return issue(user, Instant.now().getEpochSecond(), mfa);
+        long now = Instant.now().getEpochSecond();
+        return issue(user, now, mfa, now);
     }
 
     public String issue(AppUser user, long authTime, boolean mfa) {
+        return issue(user, authTime, mfa, Instant.now().getEpochSecond());
+    }
+
+    private String issue(AppUser user, long authTime, boolean mfa, long now) {
         List<String> roles = Collections.singletonList(user.getRole());
         Map<String, Object> claims = new HashMap<>();
         claims.put("sub", user.getUsername());
@@ -59,7 +64,12 @@ public class SessionTokens {
             claims.put(MFA_CLAIM, true);
         }
         ServerAuthentication auth = new ServerAuthentication(user.getUsername(), roles, claims);
-        return tokenGenerator.generateToken(auth, ttlSeconds(user)).orElseThrow(
+        long remaining = authTime + maxSessionSeconds(user) - now;
+        if (remaining <= 0) {
+            throw new HttpStatusException(HttpStatus.UNAUTHORIZED, "Session expired");
+        }
+        int lifetime = (int) Math.min(ttlSeconds(user), remaining);
+        return tokenGenerator.generateToken(auth, lifetime).orElseThrow(
                 () -> new HttpStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Token generation failed"));
     }
 

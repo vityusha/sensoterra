@@ -23,7 +23,7 @@ api.interceptors.response.use(res => res, err => {
   return Promise.reject(err)
 })
 
-// --- Sliding session: a JWT (24 h, admins 1 h) is renewed by an active client past half its life ---
+// --- Sliding session: an active client renews its JWT past half its lifetime. ---
 
 let sessionExpiredHandler = null
 let refreshing = null
@@ -63,7 +63,7 @@ export function tokenExpiresAt(token) {
   return exp ? exp * 1000 : 0
 }
 
-/** Full lifetime of the token (exp - iat) in ms: 24 h for users, 1 h for admins. */
+/** Full lifetime of the token (exp - iat) in ms. */
 function tokenLifetime(token) {
   const { exp, iat } = tokenClaims(token)
   return exp && iat ? (exp - iat) * 1000 : 24 * 3600 * 1000
