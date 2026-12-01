@@ -2,6 +2,7 @@ package ru.sensoterra.server.service;
 
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.annotation.Value;
+import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.scheduling.annotation.Scheduled;
@@ -10,7 +11,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ucar.nc2.NetcdfFiles;
 
-import javax.sql.DataSource;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.sql.SQLException;
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -44,7 +45,7 @@ class Era5ArchiveUpdater {
     private static final int MAX_JOBS = 4;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
 
-    private final DataSource database;
+    private final ConnectionOperations<Connection> database;
     private final JsonMapper json;
     private final String token;
     private final Path directory;
@@ -52,7 +53,7 @@ class Era5ArchiveUpdater {
     private final Map<Target, Job> pending = new HashMap<>();
     private final Map<Target, Instant> retryAfter = new HashMap<>();
 
-    Era5ArchiveUpdater(DataSource database, JsonMapper json,
+    Era5ArchiveUpdater(ConnectionOperations<Connection> database, JsonMapper json,
                        @Value("${sensoterra.cds-api-key}") String token,
                        @Value("${sensoterra.era5-land-directory}") String directory) {
         this.database = database;
@@ -92,12 +93,22 @@ class Era5ArchiveUpdater {
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (IOException | SQLException | RuntimeException ex) {
+        } catch (IOException | RuntimeException ex) {
             logFailure(ex);
         }
     }
 
-    private Set<Target> targets(LocalDate through) throws SQLException {
+    private Set<Target> targets(LocalDate through) {
+        return database.executeRead(status -> {
+            try {
+                return targets(status.getConnection(), through);
+            } catch (SQLException ex) {
+                throw new IllegalStateException("Could not read ERA5-Land locations", ex);
+            }
+        });
+    }
+
+    private Set<Target> targets(Connection connection, LocalDate through) throws SQLException {
         var earliest = through.minusDays(365);
         var targets = new LinkedHashSet<Target>();
         var sql = """
@@ -108,7 +119,7 @@ class Era5ArchiveUpdater {
                 ) locations WHERE effective_at < ? AND (next_at IS NULL OR next_at > ?)
                 ORDER BY effective_at DESC
                 """;
-        try (var connection = database.getConnection(); var statement = connection.prepareStatement(sql)) {
+        try (var statement = connection.prepareStatement(sql)) {
             statement.setObject(1, through.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC));
             statement.setObject(2, earliest.atStartOfDay().atOffset(ZoneOffset.UTC));
             try (var rows = statement.executeQuery()) {
