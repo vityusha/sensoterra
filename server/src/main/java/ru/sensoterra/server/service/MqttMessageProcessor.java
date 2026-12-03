@@ -24,6 +24,7 @@ public class MqttMessageProcessor {
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss");
     private static final DateTimeFormatter TIME_FORMAT_ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final Pattern RELAY_HISTORY_TOPIC = Pattern.compile("EVENT?O(N|FF)_R[1-8]");
     private static final Pattern UNQUOTED_VALUE = Pattern.compile("(\"[^\"\\\\\r\n]+\"\\s*:\\s*)((?=[^{}\\[\\]\",;\\s])[^{}\\[\\]\",;\r\n]+)");
     // Possessive \s*+ : with plain \s* both quantifiers overlap and a long run of spaces
     // costs O(n^2) steps on the single Paho callback thread.
@@ -74,7 +75,10 @@ public class MqttMessageProcessor {
             String type = parts[1];
             deviceStateStore.touch(deviceId);
 
-            if (type.startsWith("EVENT_R")) {
+            if (RELAY_HISTORY_TOPIC.matcher(type).matches()) {
+                handleRelayHistory(deviceId, type.charAt(type.length() - 1) - '0',
+                        type.contains("ON_R") ? 1 : 0, payload);
+            } else if (type.startsWith("EVENT_R")) {
                 Integer relayIndex = suffixNumber(type, "EVENT_R");
                 if (relayIndex != null) {
                     handleRelayEvent(deviceId, relayIndex, payload, retained);
@@ -145,6 +149,23 @@ public class MqttMessageProcessor {
             alarmService.onSensorData(deviceId, chipId, moistureAdc, battery, v1, v2, v3);
         } catch (Exception e) {
             log.warn("Alarm update failed for sensor {}: {}", chipId, e.getMessage());
+        }
+    }
+
+    private void handleRelayHistory(long deviceId, int relayNumber, int state, String payload) {
+        JsonNode node = parse(payload);
+        if (node == null) return;
+        var number = longValue(node.has("Number") ? node.get("Number") : node.get("number"));
+        var time = parseTime(node.has("Time") ? node.get("Time") : node.get("time"),
+                true, deviceZoneService.zoneFor(deviceId));
+        if (number == null || time == null) return;
+        var fault = node.has("Fault") ? node.get("Fault") : node.path("fault");
+        if (telemetryService.saveRelayHistory(deviceId, relayNumber, time, number, state, fault.asBoolean())) {
+            broadcaster.broadcast(Map.of(
+                    "type", "relayHistory",
+                    "deviceId", deviceId,
+                    "relay", relayNumber,
+                    "timestamp", time.toEpochMilli()));
         }
     }
 

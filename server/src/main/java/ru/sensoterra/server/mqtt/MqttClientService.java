@@ -68,6 +68,10 @@ public class MqttClientService {
         List<String> suffixes = new ArrayList<>(List.of("STATUS", "VALUES", "SENSORS", "PING", "Sleep_Send"));
         for (int i = 1; i <= 8; i++) {
             suffixes.add("EVENT_R" + i);
+            suffixes.add("EVENON_R" + i);
+            suffixes.add("EVENOFF_R" + i);
+            suffixes.add("EVENTON_R" + i);
+            suffixes.add("EVENTOFF_R" + i);
             suffixes.add("STATE_R" + i);
             suffixes.add("PARAM_R" + i);
             suffixes.add("EVENT_S" + i);
@@ -179,7 +183,7 @@ public class MqttClientService {
         try {
             client = new MqttClient(config.getBroker(), config.getClientId());
             MqttConnectOptions options = new MqttConnectOptions();
-            options.setCleanSession(true);
+            options.setCleanSession(false);
             options.setKeepAliveInterval(config.getKeepAliveInterval());
             options.setConnectionTimeout(config.getConnectionTimeout());
             options.setAutomaticReconnect(true);

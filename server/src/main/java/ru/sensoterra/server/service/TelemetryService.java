@@ -159,6 +159,23 @@ public class TelemetryService {
     }
 
     @Transactional
+    public boolean saveRelayHistory(long deviceId, int relayNumber, Instant time, long number, int state, boolean fault) {
+        return entityManager.createNativeQuery("""
+                INSERT INTO relay_event (device_id, relay_number, time, message_number, state, fault)
+                VALUES (:deviceId, :relayNumber, :time, :number, :state, :fault)
+                ON CONFLICT (device_id, relay_number, time, message_number)
+                    WHERE message_number IS NOT NULL DO NOTHING
+                """)
+                .setParameter("deviceId", deviceId)
+                .setParameter("relayNumber", (short) relayNumber)
+                .setParameter("time", time)
+                .setParameter("number", number)
+                .setParameter("state", (short) state)
+                .setParameter("fault", fault)
+                .executeUpdate() > 0;
+    }
+
+    @Transactional
     public void onRelayEvent(Long deviceId, int relayNumber, Instant time, Integer state,
                              boolean fault, Integer rssiR, Float vbat, Float vacc) {
         RelayEvent event = new RelayEvent();
