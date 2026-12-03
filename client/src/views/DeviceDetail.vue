@@ -735,15 +735,24 @@ async function loadRelayStats(r) {
   }
 }
 
-function refreshOpenRelayStats() {
+function refreshOpenRelayStats(changedRelayNumber, eventTime) {
   const relay = activeRelay.value
   if (!relay) return
   const rn = relay.relayNumber
-  if (!relayStatsOpen.value[rn] || !relayFollowsNow[rn] || relaySelection.value[rn]) return
-  const period = presetWindowMs(relayRangeVal.value[rn] || '24h')
-  relayBaseFromMs.value[rn] = period.from
-  relayBaseToMs.value[rn] = period.to
-  return loadRelayStats(relay)
+  if (!relayStatsOpen.value[rn]) return
+  const selected = relaySelection.value[rn]
+  const livePreset = relayFollowsNow[rn]
+  const followsNow = livePreset && !selected
+  const end = Math.max(Date.now(), relayBaseToMs.value[rn] ?? 0, Number(eventTime) || 0)
+  if (followsNow) {
+    relayBaseFromMs.value[rn] = end - rangeDurationMs(relayRangeVal.value[rn] || '24h')
+    relayBaseToMs.value[rn] = end
+  } else if (livePreset && selected && Number(eventTime) > selected.to) {
+    relayBaseFromMs.value[rn] = end - rangeDurationMs(relayRangeVal.value[rn] || '24h')
+    relayBaseToMs.value[rn] = end
+    relaySelection.value[rn] = { from: end - (selected.to - selected.from), to: end }
+  }
+  if (followsNow || changedRelayNumber === Number(rn)) return loadRelayStats(relay)
 }
 
 async function toggleRelayStats(r) {
@@ -1284,6 +1293,10 @@ onMounted(() => {
       const relay = relays.value.find(r => Number(r.relayNumber) === Number(msg.relay))
       if (relay) relay.state = msg.state
       delete pendingRelays.value[String(msg.relay)]
+    }
+    if ((msg.type === 'relayEvent' || msg.type === 'relayHistory')
+        && activeRelay.value && Number(msg.relay) === Number(activeRelay.value.relayNumber)) {
+      refreshOpenRelayStats(Number(msg.relay), msg.timestamp)
     }
     const liveTypes = ['status', 'sensor', 'sensors', 'relayState']
     if (!liveTypes.includes(msg.type)) return

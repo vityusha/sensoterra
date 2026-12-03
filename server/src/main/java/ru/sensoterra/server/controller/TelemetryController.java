@@ -1,7 +1,6 @@
 package ru.sensoterra.server.controller;
 
 import ru.sensoterra.server.entity.Device;
-import ru.sensoterra.server.entity.RelayEvent;
 import ru.sensoterra.server.entity.Sensor;
 import ru.sensoterra.server.entity.SensorTelemetry;
 import ru.sensoterra.server.repository.SensorRepository;
@@ -246,13 +245,16 @@ public class TelemetryController {
 
     @Get("/relay")
     @Transactional
-    public List<RelayEvent> relay(
+    public List<RelayEventRow> relay(
             @QueryValue Long deviceId,
             @Nullable @QueryValue Short relayNumber,
             @Nullable @QueryValue Instant since,
             @Nullable @QueryValue Instant to) {
         access.requireView(deviceId);
-        StringBuilder jpql = new StringBuilder("SELECT r FROM RelayEvent r WHERE r.deviceId = :deviceId");
+        StringBuilder jpql = new StringBuilder("""
+                SELECT new %s(r.time, r.deviceId, r.relayNumber, r.state, r.fault, r.rssiR, r.vbat, r.vacc)
+                FROM RelayEvent r WHERE r.deviceId = :deviceId
+                """.formatted(RelayEventRow.class.getName()));
         if (relayNumber != null) {
             jpql.append(" AND r.relayNumber = :relayNumber");
         }
@@ -263,7 +265,7 @@ public class TelemetryController {
             jpql.append(" AND r.time <= :to");
         }
         jpql.append(" ORDER BY r.time DESC");
-        var q = em.createQuery(jpql.toString(), RelayEvent.class);
+        var q = em.createQuery(jpql.toString(), RelayEventRow.class);
         q.setParameter("deviceId", deviceId);
         if (relayNumber != null) {
             q.setParameter("relayNumber", relayNumber);
@@ -362,6 +364,10 @@ public class TelemetryController {
         }
         return result;
     }
+
+    @Serdeable
+    public record RelayEventRow(Instant time, Long deviceId, Short relayNumber, Short state,
+                                Boolean fault, Integer rssiR, Float vbat, Float vacc) {}
 
     @Serdeable
     public record SensorStartRow(@Nullable Instant time) {

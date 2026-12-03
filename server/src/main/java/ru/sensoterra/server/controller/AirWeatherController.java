@@ -52,7 +52,6 @@ public class AirWeatherController {
         if (!from.isBefore(to) || Duration.between(from, to).compareTo(Duration.ofDays(366)) > 0) {
             throw new HttpStatusException(HttpStatus.BAD_REQUEST, "Select a period of up to 366 days");
         }
-        if (archive.isBlank()) return new Weather("archive-unavailable", List.of());
         var locations = new ArrayList<>(em.createQuery("""
                 SELECT l FROM DeviceLocation l WHERE l.deviceId = :deviceId
                 AND l.effectiveAt > :from AND l.effectiveAt <= :to ORDER BY l.effectiveAt, l.id
@@ -65,7 +64,13 @@ public class AirWeatherController {
                 """, DeviceLocation.class)
                 .setParameter("deviceId", deviceId).setParameter("from", from).setMaxResults(1)
                 .getResultList().stream().findFirst().ifPresent(location -> locations.addFirst(location));
-        if (locations.isEmpty()) return new Weather("location-unavailable", List.of());
+        if (locations.isEmpty()) {
+            boolean hasLocation = !em.createQuery("""
+                    SELECT l.id FROM DeviceLocation l WHERE l.deviceId = :deviceId
+                    """, Long.class).setParameter("deviceId", deviceId).setMaxResults(1).getResultList().isEmpty();
+            return new Weather(hasLocation ? "location-unavailable" : "location-not-configured", List.of());
+        }
+        if (archive.isBlank()) return new Weather("archive-unavailable", List.of());
         var points = new TreeMap<Instant, Point>();
         for (int i = 0; i < locations.size(); i++) {
             var location = locations.get(i);

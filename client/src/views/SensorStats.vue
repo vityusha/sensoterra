@@ -840,10 +840,11 @@ watch([showWeather, weatherField, resolvedDeviceId, statsXMin, statsXMax],
         signal: request.signal,
       })
       if (request.signal.aborted) return
-      weatherPoints.value = data.points
-      weatherMessage.value = data.status === 'archive-unavailable' ? 'Архив Copernicus ещё не подключён.'
-        : data.status === 'location-unavailable' ? 'Для этого периода нет сохранённых координат.'
-        : data.points.length ? '' : 'За этот период в архиве нет данных Copernicus.'
+      weatherPoints.value = Array.isArray(data?.points) ? data.points : []
+      weatherMessage.value = data?.status === 'archive-unavailable' ? 'Архив Copernicus ещё не подключён.'
+        : data?.status === 'location-not-configured' ? 'Местоположение не задано. Владелец может указать координаты в меню «Местоположение» блока или автономного датчика.'
+        : data?.status === 'location-unavailable' ? 'Для этого периода нет сохранённых координат.'
+        : weatherPoints.value.length ? '' : 'За этот период в архиве нет данных Copernicus.'
     } catch {
       if (!request.signal.aborted) weatherMessage.value = 'Не удалось загрузить данные Copernicus.'
     }
