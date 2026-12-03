@@ -566,7 +566,7 @@ function relayTypeDetails(r) {
   if (type === 'S_ONE') {
     const parts = []
     const limit = relayLimitText(r, r.oneLimit)
-    if (limit) parts.push(`Влажность почвы: ${limit}${Number(r.durationMain) > 0 ? ` (${Number(r.durationMain)} мин)` : ''}`)
+    if (limit) parts.push(`Порог - Влажность почвы: ${limit}${Number(r.durationMain) > 0 ? ` (${Number(r.durationMain)} мин)` : ''}`)
     const start = relayTime(r.startTime)
     const finish = relayTime(r.finishTime)
     if (start && finish) parts.push(`запрет ${start}-${finish}`)
@@ -579,7 +579,7 @@ function relayTypeDetails(r) {
     const parameter = sensor ? getFieldName(sensor.sensorType, field) : ''
     const low = relayLimitText(r, r.lowLimit)
     const high = relayLimitText(r, r.highLimit)
-    if (parameter && (low || high)) parts.push(`${parameter}: ${low}${low && high ? ' – ' : ''}${high}`)
+    if (parameter && (low || high)) parts.push(`Порог - ${parameter}: ${low}${low && high ? ' – ' : ''}${high}`)
     if (r.timerEnabled === true && Number(r.durationMain) > 0) parts.push(`таймер ${Number(r.durationMain)} мин`)
     return parts.join(', ')
   }
