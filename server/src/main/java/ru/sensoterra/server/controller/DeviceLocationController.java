@@ -1,6 +1,7 @@
 package ru.sensoterra.server.controller;
 
 import io.micronaut.core.annotation.Nullable;
+import io.micronaut.context.event.ApplicationEventPublisher;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.annotation.Body;
 import io.micronaut.http.annotation.Controller;
@@ -16,6 +17,7 @@ import jakarta.transaction.Transactional;
 import ru.sensoterra.server.entity.Device;
 import ru.sensoterra.server.entity.DeviceLocation;
 import ru.sensoterra.server.service.DeviceAccessService;
+import ru.sensoterra.server.service.Era5ArchiveUpdater;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -25,16 +27,19 @@ import java.util.Objects;
 public class DeviceLocationController {
     private final DeviceAccessService access;
     private final EntityManager em;
+    private final ApplicationEventPublisher<Era5ArchiveUpdater.LocationChanged> locationEvents;
 
-    public DeviceLocationController(DeviceAccessService access, EntityManager em) {
+    public DeviceLocationController(DeviceAccessService access, EntityManager em,
+                                    ApplicationEventPublisher<Era5ArchiveUpdater.LocationChanged> locationEvents) {
         this.access = access;
         this.em = em;
+        this.locationEvents = locationEvents;
     }
 
     @Get
     @Transactional
     public Location get(Long chipId) {
-        access.requireManageAccess(chipId);
+        access.requireView(chipId);
         requireLocationDevice(access.device(chipId));
         var current = latest(chipId);
         return current == null ? new Location(null, null, null)
@@ -59,11 +64,17 @@ public class DeviceLocationController {
                 && Objects.equals(current.getLatitude(), request.latitude())
                 && Objects.equals(current.getLongitude(), request.longitude());
         if (current != null && from != null) {
-            var first = first(chipId);
-            if (!sameCoordinates || from.isAfter(first.getEffectiveAt())) {
-                throw new HttpStatusException(HttpStatus.BAD_REQUEST, "Можно только сдвинуть начало первой записи на более раннюю дату без изменения координат");
+            if (!sameCoordinates) {
+                throw new HttpStatusException(HttpStatus.BAD_REQUEST,
+                        "Сохраните изменение даты отдельно от изменения координат");
             }
-            first.setEffectiveAt(from);
+            var history = earliestLocations(chipId, 2);
+            if (history.size() > 1 && !from.isBefore(history.get(1).getEffectiveAt())) {
+                throw new HttpStatusException(HttpStatus.BAD_REQUEST,
+                        "Дата первой записи должна быть раньше следующего переезда");
+            }
+            history.getFirst().setEffectiveAt(from);
+            locationEvents.publishEvent(new Era5ArchiveUpdater.LocationChanged());
             return locationOf(current);
         }
         if (sameCoordinates) return locationOf(current);
@@ -73,6 +84,7 @@ public class DeviceLocationController {
         location.setLongitude(request.longitude());
         location.setEffectiveAt(from == null ? now : from);
         em.persist(location);
+        locationEvents.publishEvent(new Era5ArchiveUpdater.LocationChanged());
         return locationOf(location);
     }
 
@@ -87,11 +99,15 @@ public class DeviceLocationController {
     }
 
     private DeviceLocation first(Long chipId) {
+        return earliestLocations(chipId, 1).getFirst();
+    }
+
+    private java.util.List<DeviceLocation> earliestLocations(Long chipId, int limit) {
         return em.createQuery("""
                 SELECT l FROM DeviceLocation l WHERE l.deviceId = :chipId
                 ORDER BY l.effectiveAt, l.id
                 """, DeviceLocation.class)
-                .setParameter("chipId", chipId).setMaxResults(1).getSingleResult();
+                .setParameter("chipId", chipId).setMaxResults(limit).getResultList();
     }
 
     private static void requireLocationDevice(Device device) {

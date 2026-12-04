@@ -6,6 +6,7 @@ import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.scheduling.annotation.Scheduled;
+import io.micronaut.transaction.annotation.TransactionalEventListener;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,12 +34,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipInputStream;
 
 @Singleton
 @Requires(property = "sensoterra.cds-api-key", pattern = "\\S+")
 @Requires(property = "sensoterra.era5-land-directory", pattern = "(?s).*\\S.*")
-class Era5ArchiveUpdater {
+public class Era5ArchiveUpdater {
     private static final Logger LOG = LoggerFactory.getLogger(Era5ArchiveUpdater.class);
     private static final URI API = URI.create("https://cds.climate.copernicus.eu/api/retrieve/v1/");
     private static final Duration TIMEOUT = Duration.ofSeconds(40);
@@ -52,6 +54,8 @@ class Era5ArchiveUpdater {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
     private final Map<Target, Job> pending = new HashMap<>();
     private final Map<Target, Instant> retryAfter = new HashMap<>();
+    private final AtomicBoolean locationChanged = new AtomicBoolean();
+    private Instant nextRegularRefresh = Instant.EPOCH;
 
     Era5ArchiveUpdater(ConnectionOperations<Connection> database, JsonMapper json,
                        @Value("${sensoterra.cds-api-key}") String token,
@@ -62,9 +66,20 @@ class Era5ArchiveUpdater {
         this.directory = Path.of(directory);
     }
 
-    @Scheduled(initialDelay = "30s", fixedDelay = "1h")
+    public record LocationChanged() {}
+
+    @TransactionalEventListener(TransactionalEventListener.TransactionPhase.AFTER_COMMIT)
+    public void requestRefresh(LocationChanged event) {
+        locationChanged.set(true);
+    }
+
+    @Scheduled(initialDelay = "30s", fixedDelay = "1m")
     void refresh() {
         var now = Instant.now();
+        boolean scheduled = !now.isBefore(nextRegularRefresh);
+        boolean requested = locationChanged.getAndSet(false);
+        if (!scheduled && !requested && pending.isEmpty()) return;
+        if (scheduled) nextRegularRefresh = now.plus(Duration.ofHours(1));
         var availableThrough = now.atOffset(ZoneOffset.UTC).toLocalDate().minusDays(6);
         try {
             Files.createDirectories(directory);

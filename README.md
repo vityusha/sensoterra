@@ -176,7 +176,7 @@ On a sensor's air temperature or air humidity statistics page, enable **Пока
 
 For automatic updates, sign in to CDS, accept the ERA5-Land licence and set `SENSOTERRA_CDS_API_KEY` in the server environment (or in the ignored local `.env`). Use the personal API token from [CDS API setup](https://cds.climate.copernicus.eu/how-to-api). Leave the key empty to use the archive without automatic downloads. Docker Compose stores downloads in its `era5-land` volume. For host-side Gradle, also set `SENSOTERRA_ERA5_LAND_DIRECTORY` to a writable directory outside the build output.
 
-The downloader sends rounded 0.1° grid coordinates and date ranges to CDS, sharing one monthly file among devices in the same cell. It checks for updates once an hour, requests data through six days before the current UTC date, and fills up to a year of history covered by saved locations. NetCDF downloads appear on the graph after the CDS job completes.
+The downloader sends rounded 0.1° grid coordinates and date ranges to CDS, sharing one monthly file among devices in the same cell. It checks for updates hourly and after a location change. While requests are active it checks their status approximately once a minute. It requests data through six days before the current UTC date and fills up to a year of history covered by saved locations. NetCDF downloads appear on the graph after the CDS job completes.
 
 ## Repository layout
 
