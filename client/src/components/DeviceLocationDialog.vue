@@ -34,7 +34,7 @@ import { pushNotification } from '../store/notifications'
 import DeviceSharingDialog from './DeviceSharingDialog.vue'
 
 const props = defineProps({ chipId: { type: [Number, String], required: true }, block: Boolean })
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'saved'])
 const latitude = ref('')
 const longitude = ref('')
 const effectiveDate = ref('')
@@ -104,9 +104,11 @@ async function save() {
         : null,
     })
     pushNotification('Местоположение сохранено', 'success')
+    emit('saved')
     emit('close')
-  } catch {
-    error.value = 'Не удалось сохранить координаты'
+  } catch (e) {
+    error.value = e.response?.data?._embedded?.errors?.[0]?.message
+      || e.response?.data?.message || 'Не удалось сохранить координаты'
   } finally {
     saving.value = false
   }

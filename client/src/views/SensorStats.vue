@@ -67,7 +67,12 @@
           <span class="type-tag">{{ typeLabel }}</span>
         </div>
       </header>
-      <div class="device-id">ID: {{ chipId }}</div>
+      <div class="device-id sensor-id-row">
+        <span>ID: {{ chipId }}</span>
+        <span v-if="sensorLocation" class="sensor-location" aria-label="Координаты местоположения">
+          {{ sensorLocation.latitude.toFixed(6) }}°, {{ sensorLocation.longitude.toFixed(6) }}°
+        </span>
+      </div>
 
       <DeviceNameField v-if="pageReady && isIndividual && canEditPrefs" :name="editableName" @save="saveName" />
     </template>
@@ -133,7 +138,8 @@
       </section>
 
       <template v-if="isIndividual">
-        <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId" @close="sharingDialog = null" />
+        <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId"
+          @saved="locationRevision++" @close="sharingDialog = null" />
         <DeviceSharingDialog v-if="canInvite" kind="invite" title="Приглашение" :open="sharingDialog === 'invite'" @close="sharingDialog = null">
           <InvitePanel :chip-id="chipId" eternal />
         </DeviceSharingDialog>
@@ -197,6 +203,7 @@
           <small v-if="showWeather && weatherMessage" role="status">{{ weatherMessage }}</small>
         </div>
         <div v-if="loading" class="empty small" role="status"><span class="loading-label">Загрузка…</span></div>
+        <div v-else-if="weatherInitialLoading" class="empty small" aria-busy="true"></div>
         <template v-else-if="measurement ? chartSections.length : rows.length">
           <div class="chart-section" v-for="che in chartSections" :key="che.key">
             <div class="chart-head">
@@ -474,6 +481,21 @@ watch(() => route.fullPath, () => { sharingDialog.value = null })
 const showStats = ref(false)
 const deviceInfo = ref(null)
 const resolvedDeviceId = ref(null)
+const sensorLocation = ref(null)
+const locationRevision = ref(0)
+
+watch([resolvedDeviceId, locationRevision], async ([deviceId], [previousDeviceId], onCleanup) => {
+  if (deviceId !== previousDeviceId) sensorLocation.value = null
+  if (deviceId == null) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const { data } = await api.get(`/devices/${deviceId}/location`, { signal: request.signal })
+    if (!request.signal.aborted) {
+      sensorLocation.value = Number.isFinite(data?.latitude) && Number.isFinite(data?.longitude) ? data : null
+    }
+  } catch { /* Location is optional. */ }
+})
 
 const canEditPrefs = computed(() => {
   if (auth.user?.role === 'ADMIN') return true
@@ -821,23 +843,33 @@ const weatherField = computed(() => Number(sensorType.value) === 0
 const showWeather = ref(false)
 const weatherPoints = ref([])
 const weatherMessage = ref('')
+const weatherInitialLoading = ref(false)
 
 watch([showWeather, weatherField, resolvedDeviceId, statsXMin, statsXMax],
   async ([enabled, field, deviceId, from, to], previous, onCleanup) => {
-    weatherPoints.value = []
+    const [wasEnabled, previousField, previousDevice, previousFrom, previousTo] = previous
+    const canReusePoints = enabled && wasEnabled && field === previousField && deviceId === previousDevice
+      && from != null && to != null && previousFrom != null && previousTo != null
+      && from < previousTo && to > previousFrom
+    const waitingForFirstRender = weatherInitialLoading.value
+    if (!canReusePoints) weatherPoints.value = []
+    weatherInitialLoading.value = false
     weatherMessage.value = ''
     if (!enabled || !field || deviceId == null || from == null || to == null || from >= to) return
     if (to - from > 366 * 86400000) {
+      weatherPoints.value = []
       weatherMessage.value = 'Для данных Copernicus выберите период до 366 дней.'
       return
     }
     const request = new AbortController()
     onCleanup(() => request.abort())
-    weatherMessage.value = 'Загрузка данных Copernicus…'
+    weatherInitialLoading.value = !canReusePoints || waitingForFirstRender
+    if (!weatherPoints.value.length) weatherMessage.value = 'Загрузка данных Copernicus…'
     try {
       const { data } = await api.get(`/devices/${deviceId}/air-weather`, {
         params: { from: new Date(from).toISOString(), to: new Date(to).toISOString() },
         signal: request.signal,
+        timeout: 10000,
       })
       if (request.signal.aborted) return
       weatherPoints.value = Array.isArray(data?.points) ? data.points : []
@@ -847,6 +879,8 @@ watch([showWeather, weatherField, resolvedDeviceId, statsXMin, statsXMax],
         : weatherPoints.value.length ? '' : 'За этот период в архиве нет данных Copernicus.'
     } catch {
       if (!request.signal.aborted) weatherMessage.value = 'Не удалось загрузить данные Copernicus.'
+    } finally {
+      if (!request.signal.aborted) weatherInitialLoading.value = false
     }
   })
 const lastFieldReading = ref(null)
@@ -966,15 +1000,17 @@ function chartDatasets(che) {
     const labels = []
     const data = []
     for (const point of weatherPoints.value) {
+      const time = Date.parse(point.time)
+      if (time < statsXMin.value || time > statsXMax.value) continue
       const previous = labels.at(-1)
-      if (previous && Date.parse(point.time) - Date.parse(previous) > 3600000) {
+      if (previous && time - Date.parse(previous) > 3600000) {
         labels.push(new Date(Date.parse(previous) + 3600000).toISOString())
         data.push(null)
       }
       labels.push(point.time)
       data.push(point[weatherField.value])
     }
-    ds.push({ label: 'Copernicus ERA5‑Land', labels, data, color: '#527fe0' })
+    if (data.length) ds.push({ label: 'Copernicus ERA5‑Land', labels, data, color: '#527fe0' })
   }
   if (che.key === 'battery' && !measurement.value) {
     const bl = availableCharts.value.find(c => c.key === 'batload')
@@ -1255,6 +1291,7 @@ onMounted(() => {
   refreshTimer = setInterval(() => {
     if (!pageReady.value || loading.value) return
     nowTick.value = Date.now()
+    if (!measurement.value) locationRevision.value++
     loadData(true).catch(() => {})
   }, 30000)
   document.addEventListener('keydown', closeDialogsOnEscape)
@@ -1274,6 +1311,8 @@ onUnmounted(() => {
 .weather-options { display: grid; gap: 0.4rem; margin-block: 0.75rem; }
 .measurement-heading p { margin-top: 0.25rem; color: var(--text-muted); overflow-wrap: anywhere; }
 .header-meta { display: flex; justify-content: flex-start; margin-top: 0.35rem; }
+.sensor-id-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.sensor-location { text-align: right; overflow-wrap: anywhere; }
 .type-tag { font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 4px; background: var(--tag-bg); color: var(--tag-text); }
 /* The bell sits right next to the menu button. */
 .ago { color: var(--text-dim); font-size: 0.85em; margin-left: 0.35rem; }
