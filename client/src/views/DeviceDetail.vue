@@ -1286,13 +1286,13 @@ onMounted(() => {
         [chipId]: { chipId, status: msg.status, lastSeen: msg.timestamp ?? statusesMap.value[chipId]?.lastSeen }
       }
     }
-    // EVENT_R — событие канала (таймер, датчик, ручное): блок сам сменил состояние,
-    // применяем сразу, а не ждём перечитывания (STATE_R приходит только на реконнекте).
-    // STATE_R — полный снапшот из прошивки, тут достаточно освежить страницу.
-    if (msg.type === 'relayEvent' && typeof msg.relay !== 'undefined' && typeof msg.state !== 'undefined') {
+    // STATE_R reports the live state. Legacy EVENT_R can also report a switch.
+    if ((msg.type === 'relayState' || msg.type === 'relayEvent') && msg.relay != null
+        && (msg.state === 0 || msg.state === 1)) {
       const relay = relays.value.find(r => Number(r.relayNumber) === Number(msg.relay))
       if (relay) relay.state = msg.state
-      delete pendingRelays.value[String(msg.relay)]
+      const key = String(msg.relay)
+      if (pendingRelays.value[key]?.requestedState === msg.state) delete pendingRelays.value[key]
     }
     if ((msg.type === 'relayEvent' || msg.type === 'relayHistory')
         && activeRelay.value && Number(msg.relay) === Number(activeRelay.value.relayNumber)) {
@@ -1447,7 +1447,7 @@ function openIndividualSensorSettings(s) {
 
 async function toggle(r, state) {
   if (!canControl.value || !isOnline.value) return
-  pendingRelays.value[String(r.relayNumber)] = { state: r.state ? 1 : 0 }
+  pendingRelays.value[String(r.relayNumber)] = { state: r.state ? 1 : 0, requestedState: Number(state) }
   busy.value = r.id
   try {
     await api.post(`/relays/${r.id}/command`, { state })
