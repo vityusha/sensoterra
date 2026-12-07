@@ -15,6 +15,7 @@ import io.micronaut.http.HttpStatus;
 import io.micronaut.http.exceptions.HttpStatusException;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.inject.Singleton;
+import jakarta.transaction.Transactional;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -28,19 +29,22 @@ public class ParamCommandService {
     private final SensorRegistrationRepository sensorRegistrationRepository;
     private final DeviceRepository deviceRepository;
     private final CommandLogRepository commandLogRepository;
+    private final AlarmService alarmService;
 
     public ParamCommandService(MqttClientService mqttClientService,
                                RelayRepository relayRepository,
                                SensorRepository sensorRepository,
                                SensorRegistrationRepository sensorRegistrationRepository,
                                DeviceRepository deviceRepository,
-                               CommandLogRepository commandLogRepository) {
+                               CommandLogRepository commandLogRepository,
+                               AlarmService alarmService) {
         this.mqttClientService = mqttClientService;
         this.relayRepository = relayRepository;
         this.sensorRepository = sensorRepository;
         this.sensorRegistrationRepository = sensorRegistrationRepository;
         this.deviceRepository = deviceRepository;
         this.commandLogRepository = commandLogRepository;
+        this.alarmService = alarmService;
     }
 
     /**
@@ -94,6 +98,7 @@ public class ParamCommandService {
         return new CommandResult(relay.getDeviceId(), relay.getRelayNumber(), "RELAY_PARAM", true);
     }
 
+    @Transactional
     public CommandResult sensorParams(Long sensorId, SensorParamsRequest request) {
         requireSafeName(request.getName());
         Sensor sensor = sensorRepository.findById(sensorId)
@@ -153,12 +158,16 @@ public class ParamCommandService {
 
         commandLogRepository.save(log(logDeviceId, "SENSOR_PARAM", payload, topic));
         if (batteryType != null || warningVoltage != null) {
+            int previousThreshold = AlarmService.batteryWarningVoltage(sensor);
             if (batteryType != null && batteryType != sensor.getBatteryType()) {
                 sensor.setBatteryType(batteryType);
                 sensor.setWarningVoltage(batteryType.getWarningVoltageMv());
             }
             if (warningVoltage != null) sensor.setWarningVoltage(warningVoltage);
             sensorRepository.update(sensor);
+            if (AlarmService.batteryWarningVoltage(sensor) != previousThreshold) {
+                alarmService.clear(sensor.getSensorChipId(), AlarmService.BATTERY, Instant.now());
+            }
         }
         return new CommandResult(logDeviceId, null, "SENSOR_PARAM", true);
     }

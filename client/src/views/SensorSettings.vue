@@ -101,14 +101,6 @@
             </select>
           </div>
 
-          <div v-if="!oldStandalone" class="field" :class="{ disabled: !settable }">
-            <span class="field-label">Минимальное напряжение (1,8–2,9 В)</span>
-            <span class="field-row">
-              <input type="number" min="1.8" max="2.9" step="0.1" v-model.number="form.minVoltageV" :disabled="!settable" />
-              <span class="field-unit">В</span>
-            </span>
-          </div>
-
           <label class="field" :class="{ disabled: !settable }">
             <span class="field-label">Порог уведомления</span>
             <span class="field-row">
@@ -118,6 +110,14 @@
             <span class="field-hint">Минимум на 0,1 В выше минимального напряжения</span>
             <span v-if="!warningVoltageValid" class="field-error">Укажите порог не ниже {{ minWarningVoltageMv / 1000 }} В</span>
           </label>
+
+          <div v-if="!oldStandalone" class="field" :class="{ disabled: !settable }">
+            <span class="field-label">Минимальное напряжение (1,8–2,9 В)</span>
+            <span class="field-row">
+              <input type="number" min="1.8" max="2.9" step="0.1" v-model.number="form.minVoltageV" :disabled="!settable" />
+              <span class="field-unit">В</span>
+            </span>
+          </div>
 
           <!-- Настройки автономного датчика уходят на брокер retained: спящий датчик иначе
                их пропустит. Если датчик уже применил настройки, сообщение снимается само,
