@@ -281,12 +281,16 @@ public class AlarmService {
         return Math.round(((dry - adc) / (double) (dry - water)) * 1000.0) / 10.0;
     }
 
-    private void updateBattery(Sensor sensor, Long deviceId, Long chipId, float battery, Instant now) {
-        int thresholdMv = sensor.getWarningVoltage() != null
+    static int batteryWarningVoltage(Sensor sensor) {
+        return sensor.getWarningVoltage() != null
                 ? sensor.getWarningVoltage()
                 : sensor.getBatteryType() != null
                         ? sensor.getBatteryType().getWarningVoltageMv()
                         : BatteryType.ALKALINE.getWarningVoltageMv();
+    }
+
+    private void updateBattery(Sensor sensor, Long deviceId, Long chipId, float battery, Instant now) {
+        int thresholdMv = batteryWarningVoltage(sensor);
         int batteryMv = Math.round(battery * 1000f);
         if (batteryMv <= thresholdMv) {
             raise(chipId, deviceId, BATTERY, now, (double) battery);
