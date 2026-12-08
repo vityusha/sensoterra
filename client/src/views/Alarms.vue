@@ -235,7 +235,7 @@ function fmtValue(a) {
 
 function valueUnit(a) {
   if (a.type === 'BATTERY') return 'В'
-  if (a.type === 'LEVEL') return getFieldUnit(a.sensorType, 'v0')
+  if (a.type === 'LEVEL') return ''
   const threshold = /^THRESHOLD_(V\d)$/.exec(a.type)
   if (threshold?.[1] === 'V0') return '%'
   return threshold ? getFieldUnit(a.sensorType, threshold[1].toLowerCase()) : ''
