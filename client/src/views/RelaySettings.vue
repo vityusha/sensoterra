@@ -30,7 +30,7 @@
 
       <section class="section">
         <h3>Изменение</h3>
-        <form class="settings-form" @submit.prevent="save">
+        <form class="settings-form" novalidate @submit.prevent="save">
           <DeviceNameField
             class="field settings-name"
             inline-limit
@@ -207,7 +207,7 @@
     </template>
 
     <footer v-if="!loading && relay" class="save-bar">
-      <button type="button" class="btn save" :disabled="!isOnline || !formValid || sending" @click="save">
+      <button type="button" class="btn save" :disabled="!isOnline || sending" @click="save">
         {{ sending ? 'Отправка…' : 'Сохранить' }}
       </button>
     </footer>
@@ -729,15 +729,15 @@ function buildRequest() {
 async function save() {
   // Роль «только чтение» на этом блоке; страница уже недоступна через роутер,
   // проверка здесь — страховка от прямого вызова.
-  if (!canControlDevice(chipId)) return
+  if (!isOnline.value || sending.value || !canControlDevice(chipId)) return
   if ((isTypeOne.value || isTypeThreshold.value) && !form.idSensor) {
-    pushNotification('Необходимо выбрать датчик', 'error')
+    window.alert('Необходимо выбрать датчик.')
     return
   }
   if (!formValid.value) {
-    pushNotification(isTypeThreshold.value && form.limitLow > form.limitHigh
+    window.alert(isTypeThreshold.value && (form.limitLow > form.limitHigh || (isThresholdPct.value && lowPct.value > highPct.value))
       ? 'Нижний порог не должен превышать верхний'
-      : 'Проверьте введённые значения: часть полей вне допустимых пределов', 'error')
+      : 'Проверьте введённые значения. Часть полей вне допустимых пределов.')
     return
   }
   // Влажность + два порога + без таймера — предупреждение об инерционности.

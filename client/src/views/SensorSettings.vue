@@ -50,7 +50,7 @@
 
       <section class="section">
         <h3>Изменение</h3>
-        <form ref="settingsForm" class="settings-form" @submit.prevent="save">
+        <form ref="settingsForm" class="settings-form" novalidate @submit.prevent="save">
           <DeviceNameField
             v-if="isBlock"
             class="field settings-name"
@@ -132,7 +132,7 @@
       </section>
     </template>
     <footer v-if="!loading && sensor" class="save-bar">
-      <button type="button" class="btn save" :disabled="!settable || !formValid || sending" @click="save">
+      <button type="button" class="btn save" :disabled="!settable || sending" @click="save">
         {{ sending ? 'Отправка…' : 'Сохранить' }}
       </button>
     </footer>
@@ -327,15 +327,16 @@ watch(() => form.minVoltageV, value => {
   if (applying || !Number.isFinite(value) || value < 1.8 || value > 2.9) return
   if (!warningVoltageValid.value) form.warningVoltageV = minWarningVoltageMv.value / 1000
 }, { flush: 'sync' })
-const formValid = computed(() => {
-  if (!sleepValid.value) return false
-  if (!sendValid.value) return false
-  if (!BATTERY_TYPES.some(t => t.value === form.batteryType)) return false
-  if (!warningVoltageValid.value) return false
-  if (oldStandalone.value) return true
-  if (!percentOptions.includes(form.percentN) || !percentOptions.includes(form.percentS)) return false
-  if (!(form.minVoltageV >= 1.8 && form.minVoltageV <= 2.9)) return false
-  return true
+const validationError = computed(() => {
+  if (!sleepValid.value) return 'Проверьте интервал измерения. Допустимо от 30 секунд до 24 часов.'
+  if (!sendValid.value) return `Укажите интервал отправки от ${minSendText.value} до 24 часов.`
+  if (!BATTERY_TYPES.some(t => t.value === form.batteryType)) return 'Выберите тип батарейки.'
+  if (!oldStandalone.value) {
+    if (!percentOptions.includes(form.percentN) || !percentOptions.includes(form.percentS)) return 'Проверьте пределы отличия.'
+    if (!(form.minVoltageV >= 1.8 && form.minVoltageV <= 2.9)) return 'Укажите минимальное напряжение от 1,8 до 2,9 В.'
+  }
+  if (!warningVoltageValid.value) return `Укажите порог уведомления не ниже ${minWarningVoltageMv.value / 1000} В.`
+  return ''
 })
 
 const summary = computed(() => {
@@ -386,9 +387,9 @@ function errorMessage(e, fallback) {
 async function save() {
   // Роль «только чтение» на этом блоке; страница уже недоступна через роутер,
   // проверка здесь — страховка от прямого вызова.
-  if (!canControlDevice(chipId)) return
-  if (!formValid.value) {
-    pushNotification('Проверьте введённые значения: часть полей вне допустимых пределов', 'error')
+  if (!settable.value || sending.value || !canControlDevice(chipId)) return
+  if (validationError.value) {
+    window.alert(validationError.value)
     return
   }
   if (form.measureSoilMoisture && sleepSeconds.value === sendSeconds.value &&
