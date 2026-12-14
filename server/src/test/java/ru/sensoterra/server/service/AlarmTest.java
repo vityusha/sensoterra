@@ -138,10 +138,12 @@ class AlarmTest {
     void gap() {
         Instant lastTime = Instant.now().minusSeconds(3600);
         sensor(chipId, lastTime, 600);
+        alarms.checkGaps(lastTime.plusSeconds(1799));
+        assertNull(open(chipId, AlarmService.GAP));
         alarms.checkGaps(Instant.now());
         Alarm gap = open(chipId, AlarmService.GAP);
         assertNotNull(gap);
-        assertEquals(lastTime.plusSeconds(2 * 600 + 600).toEpochMilli(), gap.getStartedAt().toEpochMilli());
+        assertEquals(lastTime.toEpochMilli(), gap.getStartedAt().toEpochMilli());
 
         alarms.checkGaps(Instant.now());
         assertEquals(1, alarmRepository.findAll().stream()
