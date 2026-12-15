@@ -110,6 +110,10 @@ public class AlarmService {
         if (open.isPresent()) {
             Alarm alarm = open.get();
             boolean changed = false;
+            if (GAP.equals(type) && startedAt != null && startedAt.isBefore(alarm.getStartedAt())) {
+                alarm.setStartedAt(startedAt);
+                changed = true;
+            }
             if (value != null && !value.equals(alarm.getValue())) {
                 alarm.setValue(value);
                 changed = true;
@@ -408,7 +412,7 @@ public class AlarmService {
             }
             Instant due = s.getLastTime().plusSeconds(GAP_MISSED_SENDS * (long) send + GAP_GRACE_SECONDS);
             if (now.isAfter(due)) {
-                raise(chip, s.getDeviceId(), GAP, due, null);
+                raise(chip, s.getDeviceId(), GAP, s.getLastTime(), null);
             } else {
                 clear(chip, GAP, now);
             }
