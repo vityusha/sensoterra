@@ -1,9 +1,9 @@
 <template>
   <div v-if="canScrollUp || canScrollDown" class="page-scroll" role="group" aria-label="Прокрутка страницы">
-    <button v-if="canScrollUp" type="button" class="btn page-scroll-up" :style="{ '--header-bottom': headerBottom + 'px' }" aria-label="На страницу вверх" title="На страницу вверх" @click="scrollPage(-1)">
+    <button v-if="canScrollUp" type="button" class="page-scroll-up" :style="{ '--header-bottom': headerBottom + 'px' }" aria-label="На страницу вверх" title="На страницу вверх" @click="scrollPage(-1)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-8 11z"/></svg>
     </button>
-    <button v-if="canScrollDown" type="button" class="btn page-scroll-down" :style="{ '--viewport-bottom-inset': viewportBottomInset + 'px' }" aria-label="На страницу вниз" title="На страницу вниз" @click="scrollPage(1)">
+    <button v-if="canScrollDown" type="button" class="page-scroll-down" :style="{ '--viewport-bottom-inset': viewportBottomInset + 'px' }" aria-label="На страницу вниз" title="На страницу вниз" @click="scrollPage(1)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-8 11z"/></svg>
     </button>
   </div>
@@ -80,7 +80,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.page-scroll .btn {
+.page-scroll > button {
   position: fixed;
   z-index: 40;
   right: calc(0.75rem + env(safe-area-inset-right, 0px));
@@ -89,14 +89,27 @@ onUnmounted(() => {
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-  border: 1px solid currentColor;
+  border: 2px solid currentColor;
   border-radius: 50%;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
   color: var(--text);
   cursor: pointer;
+}
+.page-scroll > button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--btn-bg);
+  opacity: 0.4;
+  pointer-events: none;
 }
 .page-scroll-up { top: calc(0.75rem + max(var(--header-bottom), env(safe-area-inset-top, 0px))); }
 .page-scroll-down { bottom: calc(0.75rem + var(--save-bar-height, 0px) + max(var(--viewport-bottom-inset), env(safe-area-inset-bottom, 0px))); }
 .page-scroll svg {
+  position: relative;
   width: 1.25rem;
   height: 1.25rem;
   fill: currentColor;
