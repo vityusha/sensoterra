@@ -377,6 +377,16 @@ label:has(> input[type='checkbox']) {
   background: var(--bg);
 }
 .save-bar .save { min-width: 8rem; min-height: 2.5rem; }
+:is(.sensor-settings, .relay-settings) > .save-bar {
+  position: fixed;
+  inset-inline: 0;
+  max-width: 600px;
+  margin: 0 auto;
+}
+:is(.sensor-settings, .relay-settings):has(> .save-bar)::after {
+  content: '';
+  flex: 0 0 calc(var(--save-bar-height) + env(safe-area-inset-bottom, 0px));
+}
 .btn.btn.save { background: var(--save-bg); color: var(--save-text); border-color: var(--save-border); font-weight: 700; }
 .btn.btn.save:hover:not(:disabled) { background: var(--save-bg-hover); border-color: var(--save-border); }
 .btn.btn.save:disabled { background: var(--save-bg); color: var(--save-text); border-color: var(--save-border); opacity: 0.55; cursor: not-allowed; }
