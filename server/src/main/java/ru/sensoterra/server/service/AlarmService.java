@@ -279,10 +279,7 @@ public class AlarmService {
             dry = defaults.value2();
             water = defaults.value3();
         }
-        if (dry == null || water == null || dry.equals(water)) return null;
-        if (adc > dry) return 0.0;
-        if (adc < water) return 100.0;
-        return Math.round(((dry - adc) / (double) (dry - water)) * 1000.0) / 10.0;
+        return SensorCalibrationService.moisturePercent(adc, dry, water);
     }
 
     static int batteryWarningVoltage(Sensor sensor) {

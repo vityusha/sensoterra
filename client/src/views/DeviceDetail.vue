@@ -21,7 +21,9 @@
         </button>
       </HeaderActions>
     </div>
-    <div class="device-id">ID: {{ chipId }}</div>
+    <div class="device-id">
+      ID: {{ chipId }}<span v-if="firmwareVersions"> · Версия ПО {{ firmwareVersions }}</span>
+    </div>
     <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId" :block="isBlock" @close="sharingDialog = null" />
 
     <PageLoadState v-if="!pageReady" :error="pageError" @retry="loadPage" />
@@ -871,6 +873,15 @@ const isAdmin = computed(() => auth.user?.role === 'ADMIN')
 // Оплата блока: срок общий для всех, кто имеет доступ, поэтому гейт смотрит на блок.
 const payment = ref(null)
 const isBlock = computed(() => device.value?.deviceType === 'BLOCK')
+const firmwareVersions = computed(() => {
+  if (!isBlock.value) return ''
+  const { mainFirmwareVersion, subFirmwareVersion } = device.value
+  if (mainFirmwareVersion == null && subFirmwareVersion == null) return ''
+  return [mainFirmwareVersion, subFirmwareVersion].map(version => {
+    if (version == null) return '—'
+    return `${Math.floor(version / 10000)}.${Math.floor(version / 100) % 100}.${version % 100}`
+  }).join(' / ')
+})
 const activeSensor = computed(() => sensors.value.find(s => Number(s.sensorNumber) === activeSensorNumber.value) || null)
 const displayedSensors = computed(() => isBlock.value ? (activeSensor.value ? [activeSensor.value] : []) : sensors.value)
 const blockClosed = computed(() => isBlock.value && !!payment.value && !payment.value.paid)

@@ -199,10 +199,12 @@ public class MqttClientService {
                 @Override
                 public void connectComplete(boolean reconnect, String serverURI) {
                     log.info("MQTT connected to {}", serverURI);
-                    // Before subscribing, so the leftover retained message is not delivered to us.
-                    clearRetained(LEGACY_STATUS_TOPIC);
-                    subscribe();
-                    alarmService.mqttConnected();
+                    // Synchronous Paho calls wait for acknowledgments handled on the callback thread.
+                    Thread.startVirtualThread(() -> {
+                        subscribe();
+                        alarmService.mqttConnected();
+                        clearRetained(LEGACY_STATUS_TOPIC);
+                    });
                 }
 
                 @Override

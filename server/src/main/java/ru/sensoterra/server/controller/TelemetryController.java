@@ -5,10 +5,12 @@ import ru.sensoterra.server.entity.Sensor;
 import ru.sensoterra.server.entity.SensorTelemetry;
 import ru.sensoterra.server.repository.SensorRepository;
 import ru.sensoterra.server.service.DeviceAccessService;
+import ru.sensoterra.server.service.SensorCalibrationService;
 import ru.sensoterra.server.service.TelemetryAggregateService;
 import ru.sensoterra.server.service.TelemetryAggregateService.Resolution;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.HttpResponse;
 import io.micronaut.http.exceptions.HttpStatusException;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
@@ -20,6 +22,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Controller("/api/telemetry")
@@ -30,15 +34,18 @@ public class TelemetryController {
     private final DeviceAccessService access;
     private final SensorRepository sensorRepository;
     private final TelemetryAggregateService aggregates;
+    private final SensorCalibrationService calibration;
 
     public TelemetryController(EntityManager em,
                                DeviceAccessService access,
                                SensorRepository sensorRepository,
-                               TelemetryAggregateService aggregates) {
+                               TelemetryAggregateService aggregates,
+                               SensorCalibrationService calibration) {
         this.em = em;
         this.access = access;
         this.sensorRepository = sensorRepository;
         this.aggregates = aggregates;
+        this.calibration = calibration;
     }
 
     @Get("/sensor")
@@ -109,6 +116,54 @@ public class TelemetryController {
         int pageSize = limit != null && limit > 0 ? Math.min(limit, 500) : 500;
         q.setMaxResults(lastField != null ? 1 : pageSize);
         return q.getResultList();
+    }
+
+    @Get(value = "/sensor/moisture.csv", produces = "text/csv")
+    @Secured("ADMIN")
+    @Transactional
+    public HttpResponse<String> exportMoisture(@QueryValue Long deviceId, @QueryValue Long sensorChipId,
+                                               @QueryValue Instant since, @QueryValue Instant to) {
+        access.requireView(deviceId);
+        if (!since.isBefore(to)) {
+            throw new HttpStatusException(HttpStatus.BAD_REQUEST, "Начало периода должно быть раньше конца.");
+        }
+        var sensor = sensorRepository.findByDeviceIdAndSensorChipId(deviceId, sensorChipId)
+                .orElseThrow(() -> new HttpStatusException(HttpStatus.NOT_FOUND, "Датчик не найден."));
+        var saved = calibration.bySensorId(sensor.getId());
+        var defaults = saved == null ? calibration.defaultsFor(sensor.getSensorType()) : null;
+        Integer dry = saved == null ? defaults.value2() : saved.getValue2();
+        Integer water = saved == null ? defaults.value3() : saved.getValue3();
+        int maxRows = 100_000;
+        var rows = em.createQuery("""
+                SELECT t.time, t.moistureAdc, t.temperature FROM SensorTelemetry t
+                WHERE t.deviceId = :deviceId AND t.sensorChipId = :chipId AND t.time BETWEEN :since AND :to
+                ORDER BY t.time
+                """, Object[].class)
+                .setParameter("deviceId", deviceId)
+                .setParameter("chipId", sensorChipId)
+                .setParameter("since", since)
+                .setParameter("to", to)
+                .setMaxResults(maxRows + 1)
+                .getResultList();
+        if (rows.size() > maxRows) {
+            throw new HttpStatusException(HttpStatus.BAD_REQUEST, "В периоде больше 100 000 записей. Сократите период выгрузки.");
+        }
+
+        var csv = new StringBuilder("\uFEFFДата и время (UTC);Показания АЦП;Влажность (%);Температура воздуха (°C)\r\n");
+        var dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneOffset.UTC);
+        for (Object[] row : rows) {
+            var adc = (Integer) row[1];
+            var percent = sensor.getSensorType() == null || sensor.getSensorType() == 0
+                    ? SensorCalibrationService.moisturePercent(adc, dry, water) : null;
+            csv.append(dateFormat.format((Instant) row[0])).append(';')
+                    .append(adc == null ? "" : adc).append(';')
+                    .append(percent == null ? "" : percent).append(';')
+                    .append(row[2] == null ? "" : row[2]).append("\r\n");
+        }
+        return HttpResponse.ok(csv.toString())
+                .header("Content-Type", "text/csv; charset=UTF-8")
+                .header("Content-Disposition", "attachment; filename=\"soil-moisture-" + sensorChipId + ".csv\"")
+                .header("Cache-Control", "no-store");
     }
 
     /** All retained non-empty sensor errors, paged and restricted to administrators. */

@@ -1,9 +1,11 @@
 package ru.sensoterra.server;
 
 import ru.sensoterra.server.entity.Device;
+import ru.sensoterra.server.entity.Sensor;
 import ru.sensoterra.server.entity.SensorTelemetry;
 import ru.sensoterra.server.mqtt.MqttClientService;
 import ru.sensoterra.server.repository.DeviceRepository;
+import ru.sensoterra.server.repository.SensorRepository;
 import ru.sensoterra.server.service.TelemetryAggregateService;
 import ru.sensoterra.server.service.TelemetryAggregateService.Resolution;
 import io.micronaut.core.type.Argument;
@@ -52,6 +54,9 @@ class TelemetryResolutionTest {
     DeviceRepository deviceRepository;
 
     @Inject
+    SensorRepository sensorRepository;
+
+    @Inject
     TransactionOperations<Connection> tx;
 
     @Inject
@@ -89,6 +94,10 @@ class TelemetryResolutionTest {
             d.setDeviceType("INDIVIDUAL_SENSOR");
             deviceRepository.save(d);
         }
+        var sensor = new Sensor();
+        sensor.setDeviceId(DEVICE);
+        sensor.setSensorChipId(DEVICE);
+        sensorRepository.save(sensor);
 
         // device_status_log без сущности: в проде создаётся миграцией, в H2 — здесь.
         sql("CREATE TABLE IF NOT EXISTS device_status_log (" +
@@ -141,6 +150,20 @@ class TelemetryResolutionTest {
         assertEquals(1000, ((Number) rows.get(0).get("moistureAdc")).intValue(), "новые первыми");
         assertNull(rows.get(0).get("resolution"));
         verify(aggregates, never()).load(any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void moistureCsvExportsRawReadingsInTheRequestedRange() {
+        var response = client.toBlocking().exchange(HttpRequest.GET(
+                "/api/telemetry/sensor/moisture.csv?deviceId=" + DEVICE + "&sensorChipId=" + DEVICE
+                        + "&since=" + now.minus(Duration.ofHours(2)) + "&to=" + now)
+                .accept("text/csv").bearerAuth(adminToken), String.class);
+        var lines = response.body().lines().toList();
+        assertEquals(3, lines.size());
+        assertTrue(lines.get(0).contains("Показания АЦП;Влажность (%);Температура воздуха (°C)"));
+        assertTrue(lines.get(1).endsWith(";1001;47.7;21.5"));
+        assertTrue(lines.get(2).endsWith(";1000;47.8;"));
+        verifyNoInteractions(aggregates);
     }
 
     @Test

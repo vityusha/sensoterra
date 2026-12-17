@@ -41,6 +41,24 @@ public class TelemetryService {
     }
 
     @Transactional
+    public void saveFirmwareInfo(Long deviceId, Long mainId, Long mainVersion, Long subId, Long subVersion) {
+        upsertDevice(deviceId, "BLOCK");
+        entityManager.createNativeQuery("""
+                UPDATE device SET main_esp_id = COALESCE(:mainId, main_esp_id),
+                    main_firmware_version = COALESCE(:mainVersion, main_firmware_version),
+                    sub_esp_id = COALESCE(:subId, sub_esp_id),
+                    sub_firmware_version = COALESCE(:subVersion, sub_firmware_version)
+                WHERE chip_id = :deviceId AND device_type = 'BLOCK'
+                """)
+                .setParameter("mainId", mainId)
+                .setParameter("mainVersion", mainVersion)
+                .setParameter("subId", subId)
+                .setParameter("subVersion", subVersion)
+                .setParameter("deviceId", deviceId)
+                .executeUpdate();
+    }
+
+    @Transactional
     public Device upsertDevice(Long chipId, String deviceType) {
         Device device = deviceRepository.findByChipId(chipId).orElse(null);
         if (device == null) {

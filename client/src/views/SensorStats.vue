@@ -184,6 +184,15 @@
           <span class="zone-label">{{ zoneLabel(tzOffset ?? undefined) }}</span>
           <button class="btn small" @click="applyCustom">Применить</button>
         </div>
+        <form v-if="isAdmin && measurement?.key === 'v0'" class="custom-range" @submit.prevent="downloadSoilCsv">
+          <label>Начало выгрузки <input v-model="csvFrom" type="datetime-local" required /></label>
+          <label>Конец выгрузки <input v-model="csvTo" type="datetime-local" required /></label>
+          <span class="zone-label">{{ zoneLabel(tzOffset ?? undefined) }}</span>
+          <button type="submit" class="btn small" :disabled="csvLoading || resolvedDeviceId == null">
+            {{ csvLoading ? 'Подготовка…' : 'Скачать CSV' }}
+          </button>
+          <span v-if="csvError" role="alert">{{ csvError }}</span>
+        </form>
         <RangeTimeline
           v-if="baseFromMs != null && baseToMs != null && baseToMs > baseFromMs"
           :from="baseFromMs"
@@ -204,7 +213,7 @@
         </div>
         <div v-if="loading" class="empty small" role="status"><span class="loading-label">Загрузка…</span></div>
         <div v-else-if="weatherInitialLoading" class="empty small" aria-busy="true"></div>
-        <template v-else-if="measurement ? chartSections.length : rows.length">
+        <template v-else-if="measurement ? chartSections.length || soilAdcDataset : rows.length">
           <div class="chart-section" v-for="che in chartSections" :key="che.key">
             <div class="chart-head">
               <h4>{{ label(che.key) }}<span class="unit" v-if="chartUnit(che)">, {{ chartUnit(che) }}</span></h4>
@@ -216,6 +225,12 @@
               </div>
             </div>
             <LineChart :labels="timeLabels" :datasets="chartDatasets(che)" :unit="chartUnit(che)" :zone-offset="tzOffset ?? undefined" :x-min="statsXMin" :x-max="statsXMax" :y-min="yBounds(che.key).min" :y-max="yBounds(che.key).max" :y-bands="che.key === 'rssi' ? RSSI_BANDS : []" selectable @select-range="applySelectedRange" />
+          </div>
+          <div v-if="soilAdcDataset" class="chart-section">
+            <div class="chart-head"><h4>Влажность почвы, АЦП</h4></div>
+            <LineChart :labels="timeLabels" :datasets="[soilAdcDataset]" unit="АЦП"
+              :zone-offset="tzOffset ?? undefined" :x-min="statsXMin" :x-max="statsXMax"
+              selectable @select-range="applySelectedRange" />
           </div>
           <div class="chart-section transmission-section" v-if="!measurement && (transmissionMarkers.length || isAdmin)">
             <div class="chart-head">
@@ -246,7 +261,7 @@
               <button v-if="!errorsExhausted && !errorsLoading" class="btn small load-more-errors" @click="loadMoreErrors">Загрузить ещё</button>
             </div>
           </div>
-          <div class="empty small" v-if="!chartSections.length && !transmissionMarkers.length">За выбранный период данных нет</div>
+          <div class="empty small" v-if="!chartSections.length && !soilAdcDataset && !transmissionMarkers.length">За выбранный период данных нет</div>
         </template>
         <div v-else class="empty small">Нет данных за выбранный период</div>
       </template>
@@ -938,6 +953,55 @@ const chartSections = computed(() => {
     || (weatherField.value && weatherPoints.value.length) ? [chart] : []
   return availableCharts.value.filter(c => !c.onBattery)
 })
+
+const soilAdcDataset = computed(() => {
+  if (!isAdmin.value || measurement.value?.key !== 'v0') return null
+  const data = rows.value.map(row => row.moistureAdc ?? null)
+  if (!data.some(Number.isFinite)) return null
+  return { label: 'Влажность почвы, АЦП', data, color: '#b779df' }
+})
+
+const csvFrom = ref('')
+const csvTo = ref('')
+const csvLoading = ref(false)
+const csvError = ref('')
+
+async function downloadSoilCsv() {
+  if (!isAdmin.value || measurement.value?.key !== 'v0' || resolvedDeviceId.value == null || csvLoading.value) return
+  const offset = tzOffset.value ?? undefined
+  const since = zoneInputToMs(csvFrom.value, offset)
+  const to = zoneInputToMs(csvTo.value, offset)
+  if (since == null || to == null || since >= to) {
+    csvError.value = 'Начало выгрузки должно быть раньше конца.'
+    return
+  }
+  csvLoading.value = true
+  csvError.value = ''
+  try {
+    const { data } = await api.get('/telemetry/sensor/moisture.csv', {
+      headers: { Accept: 'text/csv, application/json' },
+      params: {
+        deviceId: resolvedDeviceId.value,
+        sensorChipId: chipId,
+        since: new Date(since).toISOString(),
+        to: new Date(to).toISOString(),
+      },
+    })
+    const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `soil-moisture-${chipId}.csv`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (e) {
+    csvError.value = e.response?.data?._embedded?.errors?.[0]?.message
+      || e.response?.data?.message || 'Не удалось скачать CSV.'
+  } finally {
+    csvLoading.value = false
+  }
+}
 
 /** Подпись канала — из настроек (страница «Общая настройка»); дефолты для батареи/RSSI. */
 function label(key) {
