@@ -23,6 +23,18 @@ public class Device {
     @Column(name = "tz_offset_minutes", nullable = false)
     private Integer tzOffsetMinutes = 180;
 
+    @Column(name = "main_esp_id", insertable = false, updatable = false)
+    private Long mainEspId;
+
+    @Column(name = "main_firmware_version", insertable = false, updatable = false)
+    private Long mainFirmwareVersion;
+
+    @Column(name = "sub_esp_id", insertable = false, updatable = false)
+    private Long subEspId;
+
+    @Column(name = "sub_firmware_version", insertable = false, updatable = false)
+    private Long subFirmwareVersion;
+
     /**
      * Ключ устройства из комплектного листа. В открытом виде: админ смотрит и копирует,
      * чтобы отпечатать лист. Покупатель вводит пару «ID + ключ» и привязывает устройство

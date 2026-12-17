@@ -94,6 +94,13 @@ public class SensorCalibrationService {
     public record Values(Integer value1, Integer value2, Integer value3) {
     }
 
+    public static Double moisturePercent(Integer adc, Integer dry, Integer water) {
+        if (adc == null || dry == null || water == null || dry.equals(water)) return null;
+        if (adc > dry) return 0.0;
+        if (adc < water) return 100.0;
+        return Math.round(((dry - adc) / (double) (dry - water)) * 1000.0) / 10.0;
+    }
+
     public SensorCalibration bySensorId(Long sensorId) {
         if (sensorId == null) {
             return null;

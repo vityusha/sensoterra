@@ -70,6 +70,17 @@ class MqttMessageProcessorTest {
         verify(telemetryService, atLeastOnce()).updateRegisteredSensors(
                 eq(13034338L),
                 any());
+        verify(telemetryService, never()).saveFirmwareInfo(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void sensorsTopicWithFirmwareInfo() {
+        processor.process("13034338/Sensors", """
+                {"S1":6788944,"ID_main":13034338,"ver_main":4294967295,"ID_sub":42,"ver_sub":20304}
+                """, false);
+
+        verify(telemetryService).saveFirmwareInfo(13034338L, 13034338L, 4294967295L, 42L, 20304L);
+        verify(telemetryService).updateRegisteredSensors(13034338L, Map.of(1, 6788944L));
     }
 
     @Test

@@ -95,7 +95,7 @@ public class MqttMessageProcessor {
                 }
             } else if (type.equals("VALUES")) {
                 handleValues(deviceId, payload, retained);
-            } else if (type.equals("SENSORS")) {
+            } else if (type.equalsIgnoreCase("SENSORS")) {
                 handleSensors(deviceId, payload);
             } else if (type.equals("STATUS")) {
                 handleStatus(deviceId, payload);
@@ -343,6 +343,13 @@ public class MqttMessageProcessor {
             Long chipId = longValue(slotNode);
             slots.put(i, chipId != null ? chipId : 0L);
         }
+        Long mainId = unsignedIntValue(node.get("ID_main"));
+        Long mainVersion = unsignedIntValue(node.get("ver_main"));
+        Long subId = unsignedIntValue(node.get("ID_sub"));
+        Long subVersion = unsignedIntValue(node.get("ver_sub"));
+        if (mainId != null || mainVersion != null || subId != null || subVersion != null) {
+            telemetryService.saveFirmwareInfo(deviceId, mainId, mainVersion, subId, subVersion);
+        }
         telemetryService.updateRegisteredSensors(deviceId, slots);
         broadcaster.broadcast(Map.of(
                 "type", "sensors",
@@ -563,6 +570,14 @@ public class MqttMessageProcessor {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private Long unsignedIntValue(JsonNode node) {
+        if (node == null || (node.isNumber() && (!node.isIntegralNumber() || !node.canConvertToLong()))) {
+            return null;
+        }
+        Long value = longValue(node);
+        return value != null && value >= 0 && value <= 0xffff_ffffL ? value : null;
     }
 
     private Long longValue(JsonNode node) {
