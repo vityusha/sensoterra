@@ -277,6 +277,8 @@ public class MqttMessageProcessor {
         }
         TelemetryService.SensorData data = new TelemetryService.SensorData();
         data.sensorNumber = (short) sensorNumber;
+        data.mainFirmwareVersion = unsignedIntValue(node.get("ver_main"));
+        data.subFirmwareVersion = unsignedIntValue(node.get("ver_sub"));
         data.name = node.has("Name") ? node.get("Name").asText() : null;
         data.sensorType = shortValue(node.get("Type"));
         data.numMessage = numMessage;
@@ -383,17 +385,21 @@ public class MqttMessageProcessor {
         TelemetryService.SensorData data = new TelemetryService.SensorData();
         data.name = node.has("Name") ? node.get("Name").asText() : null;
         data.firmwareVersion = intValue(node.get("version"));
+        data.sensorType = firstShort(node, "TYPE", "Type");
+        data.mainFirmwareVersion = unsignedIntValue(node.get("ver_main"));
+        data.subFirmwareVersion = unsignedIntValue(node.get("ver_sub"));
         data.numMessage = numMessage;
         data.battery = floatValue(node.get("Battery"));
         data.batload = floatValue(node.get("BatLoad"));
         data.batMin = floatValue(node.get("BatMin"));
         data.rssi = intValue(node.get("RSSI"));
         data.power = floatValue(node.get("Power"));
-        // Старые прошивки шлют влажность под ключом ADC, новые — Moisture.
-        data.moistureAdc = intValue(node.has("Moisture") ? node.get("Moisture") : node.get("ADC"));
-        data.temperature = floatValue(node.get("Temperature"));
-        data.humidity = floatValue(node.get("Humidity"));
-        data.light = intValue(node.get("Light"));
+        // Prefer the V0–V3 keys when present, and keep the legacy names for older firmware.
+        data.moistureAdc = intValue(node.has("V0") ? node.get("V0")
+                : node.has("Moisture") ? node.get("Moisture") : node.get("ADC"));
+        data.temperature = floatValue(node.has("V1") ? node.get("V1") : node.get("Temperature"));
+        data.humidity = floatValue(node.has("V2") ? node.get("V2") : node.get("Humidity"));
+        data.light = intValue(node.has("V3") ? node.get("V3") : node.get("Light"));
         data.error = node.has("Error") ? node.get("Error").asText() : null;
         data.sleep = intValue(node.get("Sleep"));
         data.send = intValue(node.get("Send"));

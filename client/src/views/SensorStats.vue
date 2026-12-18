@@ -68,7 +68,7 @@
         </div>
       </header>
       <div class="device-id sensor-id-row">
-        <span>ID: {{ chipId }}</span>
+        <span>ID: {{ chipId }}<span v-if="firmwareVersions"> · Версия ПО {{ firmwareVersions }}</span></span>
         <span v-if="sensorLocation" class="sensor-location" aria-label="Координаты местоположения">
           {{ sensorLocation.latitude.toFixed(6) }}°, {{ sensorLocation.longitude.toFixed(6) }}°
         </span>
@@ -335,7 +335,7 @@ import PageLoadState from '../components/PageLoadState.vue'
 import DeviceNameField from '../components/DeviceNameField.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, getSensorCatalog, getSensorTelemetry, getSensorErrors, getSensorFirstMessage, getDevice, listDeviceAccess, grantDeviceAccess, revokeDeviceAccess, saveSensorCalibration, getMoistureScale, getSensorScales, getSensorThreshold, getDeviceKey, regenerateDeviceKey, listAlarms } from '../api/auth'
+import { api, getSensorCatalog, getSensorTelemetry, getSensorErrors, getSensorFirstMessage, getDevice, getDeviceSensors, listDeviceAccess, grantDeviceAccess, revokeDeviceAccess, saveSensorCalibration, getMoistureScale, getSensorScales, getSensorThreshold, getDeviceKey, regenerateDeviceKey, listAlarms } from '../api/auth'
 import { auth, deviceAccess, rememberDeviceAccess, rememberDeviceOwner, isOwnerRole } from '../store/auth'
 import { getIndividualName, setIndividualName, getBlockName, getFieldName, getFieldUnit, isFieldHidden, toggleField, getFieldY, setFieldY, fieldKeys } from '../store/settings'
 import { pushNotification, connectWs } from '../store/notifications'
@@ -345,6 +345,8 @@ import { adcToPercent, immersionWarning } from '../utils/moisture'
 import { moistureScaleColor, sensorScaleColor } from '../utils/gradient'
 import { RSSI_BANDS, rssiBounds, rssiBackground } from '../utils/rssi'
 import { fmtEventTimeWithZone, fmtAgo, zoneLabel, msToZoneInput, zoneInputToMs } from '../utils/datetime'
+import { formatFirmwareVersions } from '../utils/firmware'
+import { fmtBatteryRuntime } from '../utils/battery'
 import LineChart from '../components/LineChart.vue'
 import RangeTimeline from '../components/RangeTimeline.vue'
 import InvitePanel from '../components/InvitePanel.vue'
@@ -496,6 +498,11 @@ watch(() => route.fullPath, () => { sharingDialog.value = null })
 const showStats = ref(false)
 const deviceInfo = ref(null)
 const resolvedDeviceId = ref(null)
+const firmwareSensor = ref(null)
+const firmwareVersions = computed(() => {
+  const sensor = firmwareSensor.value
+  return sensor && Number(sensor.deviceId) === resolvedDeviceId.value ? formatFirmwareVersions(sensor) : ''
+})
 const sensorLocation = ref(null)
 const locationRevision = ref(0)
 
@@ -775,16 +782,6 @@ async function loadBatteryStart(deviceId, latestMessage) {
   } finally {
     if (request === batteryStartRequest) batteryStartLoaded.value = true
   }
-}
-
-function fmtBatteryRuntime(ms) {
-  const totalMin = Math.max(0, Math.floor(ms / 60000))
-  const days = Math.floor(totalMin / 1440)
-  const hours = Math.floor((totalMin % 1440) / 60)
-  const minutes = totalMin % 60
-  if (days) return `${days} дн. ${hours} ч. ${minutes} мин.`
-  if (hours) return `${hours} ч. ${minutes} мин.`
-  return `${minutes} мин.`
 }
 
 const batteryRuntimeText = computed(() => {
@@ -1297,11 +1294,15 @@ async function loadData(silent = false) {
     }
     const since = currentSince()
     const to = currentTo()
-    const [periodRows, fresh] = await Promise.all([
+    const [periodRows, fresh, deviceSensors] = await Promise.all([
       getSensorTelemetry(deviceId, chipId, since || undefined, to || undefined),
       // Последняя запись без привязки к периоду; ошибка не обнуляет прежнее значение.
       getSensorTelemetry(deviceId, chipId, undefined, undefined, 1).catch(() => null),
+      measurement.value ? null : getDeviceSensors(deviceId).catch(() => null),
     ])
+    if (deviceSensors) {
+      firmwareSensor.value = deviceSensors.find(sensor => Number(sensor.sensorChipId) === chipId) || null
+    }
     await loadBatteryStart(deviceId, fresh?.[0])
     rows.value = periodRows
     rows.value.reverse()

@@ -16,6 +16,7 @@ import ru.sensoterra.server.repository.SensorRegistrationRepository;
 import ru.sensoterra.server.repository.SensorRepository;
 import ru.sensoterra.server.ws.DeviceStatusWebSocketBroadcaster;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -73,6 +74,7 @@ public class AlarmService {
     private final SensorRegistrationRepository registrationRepository;
     private final DeviceRepository deviceRepository;
     private final SensorCalibrationService calibrationService;
+    private final TelemetryService telemetryService;
     private final DeviceStatusWebSocketBroadcaster broadcaster;
     /** Since when the MQTT link is up; null while it is down (no data means nothing then). */
     private volatile Instant mqttUpSince;
@@ -82,12 +84,14 @@ public class AlarmService {
                         SensorRegistrationRepository registrationRepository,
                         DeviceRepository deviceRepository,
                         SensorCalibrationService calibrationService,
+                        TelemetryService telemetryService,
                         DeviceStatusWebSocketBroadcaster broadcaster) {
         this.repository = repository;
         this.sensorRepository = sensorRepository;
         this.registrationRepository = registrationRepository;
         this.deviceRepository = deviceRepository;
         this.calibrationService = calibrationService;
+        this.telemetryService = telemetryService;
         this.broadcaster = broadcaster;
     }
 
@@ -144,6 +148,12 @@ public class AlarmService {
         alarm.setValue(value);
         alarm.setThresholdMode(thresholdMode);
         alarm.setThresholdSide(thresholdSide);
+        if (BATTERY.equals(type)) {
+            Instant runStart = telemetryService.findSensorRunStart(deviceId, chipId);
+            if (runStart != null && !runStart.isAfter(alarm.getStartedAt())) {
+                alarm.setBatteryRuntimeSeconds(Duration.between(runStart, alarm.getStartedAt()).getSeconds());
+            }
+        }
         try {
             repository.save(alarm);
         } catch (Exception e) {

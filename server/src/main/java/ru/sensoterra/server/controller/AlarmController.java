@@ -103,7 +103,7 @@ public class AlarmController {
                     .map(Device::getTzOffsetMinutes).orElse(null));
             result.add(new AlarmView(a.getId(), a.getAlarmType(), a.getChipId(), a.getDeviceId(), name,
                     sensor != null ? sensor.getSensorType() : null, a.getThresholdMode(), a.getThresholdSide(), zone,
-                    a.getStartedAt(), a.getEndedAt(), a.getValue(),
+                    a.getStartedAt(), a.getEndedAt(), a.getValue(), a.getBatteryRuntimeSeconds(),
                     finished && read.contains(a.getId()), canDelete));
         }
         return result;
@@ -293,7 +293,7 @@ public class AlarmController {
     public record AlarmView(Long id, String type, Long chipId, Long deviceId, String name, Short sensorType,
                             Short thresholdMode, Short thresholdSide,
                             Integer tzOffsetMinutes, Instant startedAt, Instant endedAt, Double value,
-                            boolean read, boolean canDelete) {
+                            Long batteryRuntimeSeconds, boolean read, boolean canDelete) {
     }
 
     @Serdeable

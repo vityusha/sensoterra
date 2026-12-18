@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
+import java.util.List;
 
 @Singleton
 public class TelemetryService {
@@ -300,6 +301,58 @@ public class TelemetryService {
     }
 
     @Transactional
+    public Instant findSensorRunStart(Long deviceId, Long sensorChipId) {
+        final int pageSize = 5000;
+        // Any logged-in user can call this: without a cap one request walks a sensor's whole
+        // year of raw history. 40 pages = 200k rows, far more than a real gap search needs.
+        final int maxPages = 40;
+        Instant before = null;
+        Integer newerNum = null;
+        Instant newerTime = null;
+        for (int page = 0; page < maxPages; page++) {
+            StringBuilder jpql = new StringBuilder(
+                    "SELECT t.time, t.numMessage FROM SensorTelemetry t WHERE t.sensorChipId = :chipId");
+            if (deviceId != null) {
+                jpql.append(" AND t.deviceId = :deviceId");
+            }
+            if (before != null) {
+                jpql.append(" AND t.time < :before");
+            }
+            jpql.append(" ORDER BY t.time DESC");
+            var q = entityManager.createQuery(jpql.toString(), Object[].class);
+            q.setParameter("chipId", sensorChipId);
+            if (deviceId != null) {
+                q.setParameter("deviceId", deviceId);
+            }
+            if (before != null) {
+                q.setParameter("before", before);
+            }
+            q.setMaxResults(pageSize);
+            List<Object[]> rows = q.getResultList();
+            if (rows.isEmpty()) {
+                break;
+            }
+            for (Object[] row : rows) {
+                Instant time = (Instant) row[0];
+                Integer num = (Integer) row[1];
+                if (num == null) {
+                    continue;
+                }
+                if (newerNum != null && num - newerNum >= 2) {
+                    return newerTime;
+                }
+                newerNum = num;
+                newerTime = time;
+            }
+            if (rows.size() < pageSize) {
+                break;
+            }
+            before = (Instant) rows.get(rows.size() - 1)[0];
+        }
+        return null;
+    }
+
+    @Transactional
     public void saveBlockTelemetry(Long deviceId, Integer rssiR, Float vbat, Float vacc) {
         if (rssiR == null && vbat == null && vacc == null) {
             return;
@@ -410,6 +463,8 @@ public class TelemetryService {
         sensor.setVaccBlock(sensorData.vacc);
         if (sensorData.numMessage != null) sensor.setNumMessage(sensorData.numMessage);
         if (sensorData.firmwareVersion != null) sensor.setFirmwareVersion(sensorData.firmwareVersion);
+        if (sensorData.mainFirmwareVersion != null) sensor.setMainFirmwareVersion(sensorData.mainFirmwareVersion);
+        if (sensorData.subFirmwareVersion != null) sensor.setSubFirmwareVersion(sensorData.subFirmwareVersion);
         if (sensorData.error != null) sensor.setError(sensorData.error);
         if (sensorData.fields != null) sensor.setFieldsJson(toJson(sensorData.fields));
         if (time != null) sensor.setLastTime(time);
@@ -531,6 +586,8 @@ public class TelemetryService {
         public Float vbat;
         public Float vacc;
         public Integer firmwareVersion;
+        public Long mainFirmwareVersion;
+        public Long subFirmwareVersion;
         public String error;
         public java.util.Map<String, Object> fields;
     }

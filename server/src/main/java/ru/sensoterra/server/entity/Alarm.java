@@ -40,6 +40,9 @@ public class Alarm {
     @Column(name = "data_value")
     private Double value;
 
+    @Column(name = "battery_runtime_seconds")
+    private Long batteryRuntimeSeconds;
+
     /** Threshold mode captured for the V0–V3 alarm, so its wording survives later setting changes. */
     @Column(name = "threshold_mode")
     private Short thresholdMode;

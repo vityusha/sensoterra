@@ -43,6 +43,9 @@ class AlarmTest {
     AlarmService alarms;
 
     @Inject
+    TelemetryService telemetry;
+
+    @Inject
     AlarmRepository alarmRepository;
 
     @Inject
@@ -196,6 +199,32 @@ class AlarmTest {
         assertNotNull(open(chipId, AlarmService.BATTERY));
         alarms.onSensorData(chipId, chipId, null, 2.91f);
         assertNull(open(chipId, AlarmService.BATTERY), "A rise of more than 0.2 V clears the warning");
+    }
+
+    @Test
+    @DisplayName("Battery alarm keeps the runtime recorded before a later counter reset")
+    void batteryRuntimeSnapshot() {
+        Instant warningAt = Instant.ofEpochSecond(Instant.now().getEpochSecond() - 120);
+        var readings = new TelemetryService.SensorData();
+        readings.numMessage = 20;
+        telemetry.onSensorEvent(chipId, chipId, readings, warningAt.minusSeconds(7200));
+        readings.numMessage = 1;
+        telemetry.onSensorEvent(chipId, chipId, readings, warningAt.minusSeconds(3600));
+        readings.numMessage = 6;
+        telemetry.onSensorEvent(chipId, chipId, readings, warningAt);
+
+        assertTrue(alarms.raise(chipId, chipId, AlarmService.BATTERY, warningAt, 2.50));
+        assertEquals(3600L, open(chipId, AlarmService.BATTERY).getBatteryRuntimeSeconds());
+
+        readings.numMessage = 1;
+        telemetry.onSensorEvent(chipId, chipId, readings, warningAt.plusSeconds(60));
+        alarms.onSensorData(chipId, chipId, null, 2.49f);
+        assertEquals(3600L, open(chipId, AlarmService.BATTERY).getBatteryRuntimeSeconds());
+
+        alarms.onSensorData(chipId, chipId, null, 3.0f);
+        assertNull(open(chipId, AlarmService.BATTERY));
+        assertEquals(3600L, ((Number) list(AlarmService.BATTERY, ownerToken).getFirst()
+                .get("batteryRuntimeSeconds")).longValue());
     }
 
     @Test

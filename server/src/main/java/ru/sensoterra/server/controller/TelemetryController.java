@@ -7,6 +7,7 @@ import ru.sensoterra.server.repository.SensorRepository;
 import ru.sensoterra.server.service.DeviceAccessService;
 import ru.sensoterra.server.service.SensorCalibrationService;
 import ru.sensoterra.server.service.TelemetryAggregateService;
+import ru.sensoterra.server.service.TelemetryService;
 import ru.sensoterra.server.service.TelemetryAggregateService.Resolution;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.http.HttpStatus;
@@ -35,17 +36,20 @@ public class TelemetryController {
     private final SensorRepository sensorRepository;
     private final TelemetryAggregateService aggregates;
     private final SensorCalibrationService calibration;
+    private final TelemetryService telemetryService;
 
     public TelemetryController(EntityManager em,
                                DeviceAccessService access,
                                SensorRepository sensorRepository,
                                TelemetryAggregateService aggregates,
-                               SensorCalibrationService calibration) {
+                               SensorCalibrationService calibration,
+                               TelemetryService telemetryService) {
         this.em = em;
         this.access = access;
         this.sensorRepository = sensorRepository;
         this.aggregates = aggregates;
         this.calibration = calibration;
+        this.telemetryService = telemetryService;
     }
 
     @Get("/sensor")
@@ -248,54 +252,7 @@ public class TelemetryController {
             return new SensorStartRow(null);
         }
         deviceId = requireSensorTelemetryAccess(deviceId, sensorChipId);
-        final int pageSize = 5000;
-        // Any logged-in user can call this: without a cap one request walks a sensor's whole
-        // year of raw history. 40 pages = 200k rows, far more than a real gap search needs.
-        final int maxPages = 40;
-        Instant before = null;
-        Integer newerNum = null;
-        Instant newerTime = null;
-        for (int page = 0; page < maxPages; page++) {
-            StringBuilder jpql = new StringBuilder(
-                    "SELECT t.time, t.numMessage FROM SensorTelemetry t WHERE t.sensorChipId = :chipId");
-            if (deviceId != null) {
-                jpql.append(" AND t.deviceId = :deviceId");
-            }
-            if (before != null) {
-                jpql.append(" AND t.time < :before");
-            }
-            jpql.append(" ORDER BY t.time DESC");
-            var q = em.createQuery(jpql.toString(), Object[].class);
-            q.setParameter("chipId", sensorChipId);
-            if (deviceId != null) {
-                q.setParameter("deviceId", deviceId);
-            }
-            if (before != null) {
-                q.setParameter("before", before);
-            }
-            q.setMaxResults(pageSize);
-            List<Object[]> rows = q.getResultList();
-            if (rows.isEmpty()) {
-                break;
-            }
-            for (Object[] row : rows) {
-                Instant time = (Instant) row[0];
-                Integer num = (Integer) row[1];
-                if (num == null) {
-                    continue;
-                }
-                if (newerNum != null && num - newerNum >= 2) {
-                    return new SensorStartRow(newerTime);
-                }
-                newerNum = num;
-                newerTime = time;
-            }
-            if (rows.size() < pageSize) {
-                break;
-            }
-            before = (Instant) rows.get(rows.size() - 1)[0];
-        }
-        return new SensorStartRow(null);
+        return new SensorStartRow(telemetryService.findSensorRunStart(deviceId, sensorChipId));
     }
 
     @Get("/relay")

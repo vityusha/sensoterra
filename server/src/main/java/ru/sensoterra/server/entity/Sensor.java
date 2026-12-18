@@ -123,6 +123,12 @@ public class Sensor {
     @Column(name = "firmware_version")
     private Integer firmwareVersion;
 
+    @Column(name = "main_firmware_version")
+    private Long mainFirmwareVersion;
+
+    @Column(name = "sub_firmware_version")
+    private Long subFirmwareVersion;
+
     private String error;
 
     @Column(name = "last_time")
