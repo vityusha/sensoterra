@@ -251,6 +251,22 @@ class MqttMessageProcessorTest {
     }
 
     @Test
+    @DisplayName("VALUES maps V0–V3 to the standard sensor readings")
+    void valuesWithNumberedReadings() {
+        processor.process("6021076/VALUES",
+                "{\"ID\":6021076,\"Number\":3,\"TYPE\":1,\"V0\":720,\"V1\":23.2,\"V2\":27.5,\"V3\":0}", false);
+
+        ArgumentCaptor<TelemetryService.SensorData> captor = ArgumentCaptor.forClass(TelemetryService.SensorData.class);
+        verify(telemetryService).onSensorEvent(eq(6021076L), eq(6021076L), captor.capture(), any());
+        var readings = captor.getValue();
+        assertEquals((short) 1, readings.sensorType);
+        assertEquals(720, readings.moistureAdc);
+        assertEquals(23.2f, readings.temperature);
+        assertEquals(27.5f, readings.humidity);
+        assertEquals(0, readings.light);
+    }
+
+    @Test
     @DisplayName("VALUES новой прошивки: MIN_V в милливольтах не переводится")
     void minVoltageIsMillivolts() {
         String payload = "{\"ID\":6021076,\"Number\":3,\"Battery\":3.03,\"BatMin\":1.85,"

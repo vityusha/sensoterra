@@ -60,6 +60,7 @@
         <tr>
           <th>{{ eventTitle }}</th>
           <th v-if="valueTitle" class="col-value">{{ valueTitle }}</th>
+          <th v-if="activeType === 'BATTERY'">Время работы</th>
           <th>Начало</th>
           <th>Окончание</th>
           <th>Длительность</th>
@@ -79,6 +80,9 @@
           </td>
           <td v-if="valueTitle" class="col-value" :data-label="valueTitle">
             {{ fmtValue(a) }}<span v-if="valueUnit(a)"> {{ valueUnit(a) }}</span>
+          </td>
+          <td v-if="activeType === 'BATTERY'" data-label="Время работы">
+            {{ a.batteryRuntimeSeconds == null ? '—' : fmtBatteryRuntime(a.batteryRuntimeSeconds * 1000) }}
           </td>
           <td data-label="Начало">{{ fmtEventTime(a.startedAt, a.tzOffsetMinutes) }}</td>
           <td data-label="Окончание">{{ a.endedAt ? fmtEventTime(a.endedAt, a.tzOffsetMinutes) : 'продолжается' }}</td>
@@ -114,6 +118,7 @@ import { connectWs, pushNotification } from '../store/notifications'
 import { isAdmin } from '../store/auth'
 import { getIndividualName, getFieldName, getFieldUnit } from '../store/settings'
 import { fmtEventTime } from '../utils/datetime'
+import { fmtBatteryRuntime } from '../utils/battery'
 
 const TABS = [
   { type: 'GAP', label: 'Пропуски', tracked: true },

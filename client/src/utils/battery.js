@@ -20,3 +20,13 @@ export function batteryMinVoltageV(type) {
 export function batteryWarningV(type) {
   return batteryTypeInfo(type).warningVoltageV
 }
+
+export function fmtBatteryRuntime(ms) {
+  const totalMin = Math.max(0, Math.floor(ms / 60000))
+  const days = Math.floor(totalMin / 1440)
+  const hours = Math.floor((totalMin % 1440) / 60)
+  const minutes = totalMin % 60
+  if (days) return `${days} дн. ${hours} ч. ${minutes} мин.`
+  if (hours) return `${hours} ч. ${minutes} мин.`
+  return `${minutes} мин.`
+}

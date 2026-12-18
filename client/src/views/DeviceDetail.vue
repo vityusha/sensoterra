@@ -400,6 +400,7 @@ import { getDevice, getDeviceRelays, getDeviceSensors, getDeviceRegisteredSensor
 import { getBlockName, setBlockName, getIndividualName, setIndividualName, getFieldName, getFieldUnit, isFieldHidden, isVaccHidden, setVaccVisible } from '../store/settings'
 import { fmtEventTimeWithZone, fmtAgo, zoneLabel, msToZoneInput, zoneInputToMs, fmtMeasurementInterval } from '../utils/datetime'
 import { computeDowntimes } from '../utils/uptime'
+import { formatFirmwareVersions } from '../utils/firmware'
 import { onWsMessage, pushNotification, connectWs } from '../store/notifications'
 import { auth, rememberDeviceAccess, rememberDeviceOwner, rememberPayment, isDevicePaid, canControlRole, isOwnerRole } from '../store/auth'
 import { loadCalibration, calibrationFor } from '../store/calibration'
@@ -873,15 +874,7 @@ const isAdmin = computed(() => auth.user?.role === 'ADMIN')
 // Оплата блока: срок общий для всех, кто имеет доступ, поэтому гейт смотрит на блок.
 const payment = ref(null)
 const isBlock = computed(() => device.value?.deviceType === 'BLOCK')
-const firmwareVersions = computed(() => {
-  if (!isBlock.value) return ''
-  const { mainFirmwareVersion, subFirmwareVersion } = device.value
-  if (mainFirmwareVersion == null && subFirmwareVersion == null) return ''
-  return [mainFirmwareVersion, subFirmwareVersion].map(version => {
-    if (version == null) return '—'
-    return `${Math.floor(version / 10000)}.${Math.floor(version / 100) % 100}.${version % 100}`
-  }).join(' / ')
-})
+const firmwareVersions = computed(() => isBlock.value ? formatFirmwareVersions(device.value) : '')
 const activeSensor = computed(() => sensors.value.find(s => Number(s.sensorNumber) === activeSensorNumber.value) || null)
 const displayedSensors = computed(() => isBlock.value ? (activeSensor.value ? [activeSensor.value] : []) : sensors.value)
 const blockClosed = computed(() => isBlock.value && !!payment.value && !payment.value.paid)
