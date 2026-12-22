@@ -7,6 +7,11 @@
         {{ isOnline ? 'онлайн' : 'офлайн' }}
       </span>
       <HeaderActions>
+        <button v-if="pageReady && firmwareVersions" type="button" role="menuitem" aria-haspopup="dialog"
+          @click="sharingDialog = 'firmware'">
+          <DeviceSharingIcon kind="firmware" class="menu-icon" />
+          Проверить обновления
+        </button>
         <button v-if="pageReady && canManageAccess && (isBlock || device?.deviceType === 'INDIVIDUAL_SENSOR')" type="button" role="menuitem" aria-haspopup="dialog" @click="sharingDialog = 'location'">
           <DeviceSharingIcon kind="location" class="menu-icon" />
           Местоположение
@@ -25,6 +30,7 @@
       ID: {{ chipId }}<span v-if="firmwareVersions"> · Версия ПО {{ firmwareVersions }}</span>
     </div>
     <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId" :block="isBlock" @close="sharingDialog = null" />
+    <FirmwareUpdateDialog v-if="sharingDialog === 'firmware'" :key="chipId" :chip-id="chipId" @close="sharingDialog = null" />
 
     <PageLoadState v-if="!pageReady" :error="pageError" @retry="loadPage" />
     <template v-else>
@@ -392,6 +398,7 @@ import DeviceSharingDialog from '../components/DeviceSharingDialog.vue'
 import DeviceSharingIcon from '../components/DeviceSharingIcon.vue'
 import DeviceLocationDialog from '../components/DeviceLocationDialog.vue'
 import HeaderActions from '../components/HeaderActions.vue'
+import FirmwareUpdateDialog from '../components/FirmwareUpdateDialog.vue'
 import PageLoadState from '../components/PageLoadState.vue'
 import DeviceNameField from '../components/DeviceNameField.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'

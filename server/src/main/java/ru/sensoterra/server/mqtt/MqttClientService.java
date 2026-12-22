@@ -228,7 +228,9 @@ public class MqttClientService {
                         }
                     }
                     if (retained || topic.endsWith("/STATUS") || topic.endsWith("/PING")) {
-                        log.debug("MQTT retained={} topic={} payload={}", retained, topic, new String(message.getPayload()));
+                        if (!topic.endsWith("/FIRMWARE")) {
+                            log.debug("MQTT retained={} topic={} payload={}", retained, topic, new String(message.getPayload()));
+                        }
                     }
                     messageProcessor.process(topic, new String(message.getPayload()), retained);
                 }
@@ -330,7 +332,11 @@ public class MqttClientService {
         }
         try {
             client.publish(topic, payload.getBytes(StandardCharsets.UTF_8), 1, true);
-            log.info("Published retained to {}: {}", topic, payload);
+            if (topic.endsWith("/FIRMWARE")) {
+                log.info("Published retained firmware package to {}", topic);
+            } else {
+                log.info("Published retained to {}: {}", topic, payload);
+            }
             return true;
         } catch (MqttException e) {
             log.error("Failed to publish retained to {}", topic, e);

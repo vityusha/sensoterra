@@ -34,6 +34,10 @@
             </svg>
             Пользователи
           </button>
+          <button v-if="auth.user?.role === 'ADMIN'" role="menuitem" @click="router.push('/admin/firmware')">
+            <DeviceSharingIcon kind="firmware" class="menu-icon" />
+            Прошивки
+          </button>
         </HeaderActions>
       </div>
       <div class="header-meta">

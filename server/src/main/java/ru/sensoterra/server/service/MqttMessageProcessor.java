@@ -40,19 +40,22 @@ public class MqttMessageProcessor {
     private final RelayCommandConfirmationService confirmationService;
     private final DeviceZoneService deviceZoneService;
     private final AlarmService alarmService;
+    private final FirmwareDispatchStore firmwareDispatches;
 
     public MqttMessageProcessor(TelemetryService telemetryService,
                                 DeviceStateStore deviceStateStore,
                                 DeviceStatusWebSocketBroadcaster broadcaster,
                                 RelayCommandConfirmationService confirmationService,
                                 DeviceZoneService deviceZoneService,
-                                AlarmService alarmService) {
+                                AlarmService alarmService,
+                                FirmwareDispatchStore firmwareDispatches) {
         this.telemetryService = telemetryService;
         this.deviceStateStore = deviceStateStore;
         this.broadcaster = broadcaster;
         this.confirmationService = confirmationService;
         this.deviceZoneService = deviceZoneService;
         this.alarmService = alarmService;
+        this.firmwareDispatches = firmwareDispatches;
     }
 
     public void process(String topic, String payload, boolean retained) {
@@ -73,6 +76,12 @@ public class MqttMessageProcessor {
                 return;
             }
             String type = parts[1];
+            if (topic.equals(deviceId + "/FIRMWARE")) {
+                if (!retained && payload != null && payload.isEmpty()) {
+                    firmwareDispatches.complete(deviceId);
+                }
+                return;
+            }
             deviceStateStore.touch(deviceId);
 
             if (RELAY_HISTORY_TOPIC.matcher(type).matches()) {
