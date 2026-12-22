@@ -221,3 +221,15 @@ Once the release with migration `V3__device_owner.sql` is deployed, do these on 
 4. **Broker ACLs (recommended).** The server subscribes to `#` and trusts every topic, so anyone with publish rights on the broker can impersonate any device (fake states, wipe a block's sensor list). If the broker supports it, give each device its own credentials limited to `<chipId>/#`, and keep the server's credentials separate.
 5. **Update the host nginx site.** `deploy/nginx-host.conf` no longer logs URLs with invite tokens and one-time OAuth codes (`/invite/`, `/api/invites/`, `/oauth/yandex`). The deploy does not touch host nginx, so re-install the site from the template (see the top of the file: replace the domain, `sudo nginx -t && sudo systemctl reload nginx`). Old lines with tokens stay in `/var/log/nginx/access.log*` until logrotate removes them; delete them sooner with `sudo sed -i -E '/ \/(invite|api\/invites)\//d' /var/log/nginx/access.log` if that matters.
 6. **Weak passwords of existing accounts.** The password policy applies to new passwords only (registration, invites, password change, CLI admin create/reset). Accounts created earlier keep their passwords until they change them.
+
+## Device firmware updates
+
+Set `SENSOTERRA_FIRMWARE_BASE_URL` in `.env` to the public HTTPS origin of the application,
+without a path. Apply the updated host nginx configuration so firmware download links stay
+out of access logs. The compose client nginx also excludes these links.
+
+Each device must be allowed to subscribe to its own `<ID>/FIRMWARE` MQTT topic and publish
+its acknowledgement there. Limit access to that topic to the device and the service, since
+the retained message contains links to the binaries, including test releases. Devices should
+verify SHA-256 before using a downloaded binary and clear the topic with an empty retained
+message after validating every file in the package.

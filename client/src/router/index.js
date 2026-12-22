@@ -57,6 +57,12 @@ const routes = [
     meta: { requiresAuth: true, requiresAdmin: true }
   },
   {
+    path: '/admin/firmware',
+    name: 'admin-firmware',
+    component: () => import('../views/AdminFirmware.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
+  },
+  {
     path: '/device/:chipId',
     name: 'device',
     component: () => import('../views/DeviceDetail.vue'),

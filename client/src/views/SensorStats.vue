@@ -30,6 +30,11 @@
           <button type="button" aria-label="Назад" @click="backFromSensor" class="btn small back-btn"><svg class="back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
           <h2>{{ displayName }}</h2>
           <HeaderActions>
+            <button v-if="pageReady && isIndividual && firmwareVersions" type="button" role="menuitem" aria-haspopup="dialog"
+              @click="sharingDialog = 'firmware'">
+              <DeviceSharingIcon kind="firmware" class="menu-icon" />
+              Проверить обновления
+            </button>
             <button v-if="catalogEntry && canEditPrefs && isIndividual" role="menuitem" @click="openSettings">
               <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m13 10-8.5 8.5a1.4 1.4 0 0 0 2 2L15 12"/>
@@ -138,6 +143,7 @@
       </section>
 
       <template v-if="isIndividual">
+        <FirmwareUpdateDialog v-if="sharingDialog === 'firmware'" :key="chipId" :chip-id="chipId" @close="sharingDialog = null" />
         <DeviceLocationDialog v-if="sharingDialog === 'location'" :chip-id="chipId"
           @saved="locationRevision++" @close="sharingDialog = null" />
         <DeviceSharingDialog v-if="canInvite" kind="invite" title="Приглашение" :open="sharingDialog === 'invite'" @close="sharingDialog = null">
@@ -331,6 +337,7 @@ import DeviceSharingDialog from '../components/DeviceSharingDialog.vue'
 import DeviceSharingIcon from '../components/DeviceSharingIcon.vue'
 import DeviceLocationDialog from '../components/DeviceLocationDialog.vue'
 import HeaderActions from '../components/HeaderActions.vue'
+import FirmwareUpdateDialog from '../components/FirmwareUpdateDialog.vue'
 import PageLoadState from '../components/PageLoadState.vue'
 import DeviceNameField from '../components/DeviceNameField.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'

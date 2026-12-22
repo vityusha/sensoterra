@@ -3,6 +3,9 @@ micronaut:
     name: sensoterra-server
   server:
     port: 8080
+    multipart:
+      enabled: true
+      max-file-size: 1048576
     cors:
       enabled: true
       configurations:
@@ -90,6 +93,8 @@ jpa:
         show_sql: false
 
 sensoterra:
+  firmware:
+    base-url: "${SENSOTERRA_FIRMWARE_BASE_URL:}"
   cds-api-key: ${SENSOTERRA_CDS_API_KEY:}
   era5-land-directory: ${SENSOTERRA_ERA5_LAND_DIRECTORY:}
   security:
