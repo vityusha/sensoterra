@@ -79,10 +79,14 @@ class FirmwareReleaseTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, assertThrows(HttpClientResponseException.class,
                 () -> uploadSensor(adminToken, null)).getStatus());
-        assertEquals((short) 0, uploadSensor(adminToken, "0").sensorType());
+        var draft = uploadSensor(adminToken, "0");
+        assertEquals((short) 0, draft.sensorType());
         assertEquals((short) 1, uploadSensor(adminToken, "1").sensorType());
         assertEquals(HttpStatus.CONFLICT, assertThrows(HttpClientResponseException.class,
                 () -> uploadSensor(adminToken, "0")).getStatus());
+        assertEquals(HttpStatus.NO_CONTENT, http.exchange(
+                HttpRequest.DELETE("/api/admin/firmware/" + draft.id()).bearerAuth(adminToken)).getStatus());
+        assertEquals(draft.version(), uploadSensor(adminToken, "0").version());
     }
 
     private ReleaseView uploadSensor(String adminToken, String sensorType) {
@@ -148,6 +152,15 @@ class FirmwareReleaseTest {
         processor.process(deviceId + "/FIRMWARE", "", false);
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(HttpClientResponseException.class,
                 () -> http.exchange(download, byte[].class)).getStatus());
+        String releasePath = "/api/admin/firmware/" + release.id();
+        assertEquals(HttpStatus.CONFLICT, assertThrows(HttpClientResponseException.class,
+                () -> http.exchange(HttpRequest.DELETE(releasePath).bearerAuth(adminToken))).getStatus());
+        var withdrawn = http.retrieve(HttpRequest.PUT(releasePath + "/withdraw", Map.of())
+                .bearerAuth(adminToken), ReleaseView.class);
+        assertTrue(withdrawn.withdrawn());
+        assertFalse(withdrawn.publicAvailable());
+        var refreshed = http.retrieve(HttpRequest.GET(endpoint).bearerAuth(adminToken), FirmwareUpdateService.CheckResult.class);
+        assertTrue(refreshed.offers() == null || refreshed.offers().isEmpty());
     }
 
     private void recordSensor(long deviceId, short type) {

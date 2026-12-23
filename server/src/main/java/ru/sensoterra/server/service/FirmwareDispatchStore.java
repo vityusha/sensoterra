@@ -29,6 +29,10 @@ public class FirmwareDispatchStore {
     @Transactional
     public List<DownloadLink> prepare(long deviceId, Set<Long> releaseIds) {
         em.find(Device.class, deviceId, LockModeType.PESSIMISTIC_WRITE);
+        var selected = releaseIds.stream().sorted().map(releases::requireRelease).toList();
+        if (selected.stream().anyMatch(release -> release.isWithdrawn())) {
+            throw new HttpStatusException(HttpStatus.CONFLICT, "Пакет содержит отозванную прошивку");
+        }
         FirmwareDispatch dispatch = em.find(FirmwareDispatch.class, deviceId);
         if (dispatch != null) {
             var pending = em.createQuery("""
@@ -46,11 +50,12 @@ public class FirmwareDispatchStore {
         dispatch.setDeviceId(deviceId);
         em.persist(dispatch);
         var result = new java.util.ArrayList<DownloadLink>();
-        for (Long releaseId : releaseIds) {
+        for (var release : selected) {
+            release.setDispatchPrepared(true);
             var download = new FirmwareDownload();
             download.setToken(UUID.randomUUID());
             download.setDispatch(dispatch);
-            download.setRelease(releases.requireRelease(releaseId));
+            download.setRelease(release);
             em.persist(download);
             result.add(DownloadLink.from(download));
         }
