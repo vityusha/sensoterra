@@ -31,6 +31,7 @@ import static ru.sensoterra.server.entity.FirmwareTarget.*;
 
 @Singleton
 public class FirmwareUpdateService {
+    private static final long MIN_OTA_VERSION = 30000L;
     private final DeviceAccessService access;
     private final DeviceRepository devices;
     private final SensorRepository sensors;
@@ -133,9 +134,11 @@ public class FirmwareUpdateService {
         Map<Component, Versions> installed = new LinkedHashMap<>();
         Long id = device.getChipId();
         if ("BLOCK".equals(device.getDeviceType())) {
+            if (!supportsFirmwareUpdates(device.getMainFirmwareVersion())) return List.of();
             record(installed, ESP_MAIN, null, device.getMainFirmwareVersion());
-            record(installed, ESP_SUB, null, device.getSubFirmwareVersion());
-            if (installed.isEmpty()) return List.of();
+            if (supportsFirmwareUpdates(device.getSubFirmwareVersion())) {
+                record(installed, ESP_SUB, null, device.getSubFirmwareVersion());
+            }
             Set<Long> registered = registrations.findByDeviceIdAndSensorChipIdIsNotNull(id).stream()
                     .map(SensorRegistration::getSensorChipId).collect(Collectors.toSet());
             sensors.findByDeviceId(id).stream().filter(sensor -> registered.contains(sensor.getSensorChipId()))
@@ -158,11 +161,17 @@ public class FirmwareUpdateService {
         return result;
     }
 
+    private boolean supportsFirmwareUpdates(Long version) {
+        return version != null && version >= MIN_OTA_VERSION;
+    }
+
     private void recordSensor(Map<Component, Versions> installed, Sensor sensor, FirmwareTarget esp, FirmwareTarget stm) {
         Short sensorType = sensor.getSensorType();
-        if (sensorType == null || sensorType < 0) return;
+        if (sensorType == null || sensorType < 0 || !supportsFirmwareUpdates(sensor.getMainFirmwareVersion())) return;
         record(installed, esp, sensorType, sensor.getMainFirmwareVersion());
-        record(installed, stm, sensorType, sensor.getSubFirmwareVersion());
+        if (supportsFirmwareUpdates(sensor.getSubFirmwareVersion())) {
+            record(installed, stm, sensorType, sensor.getSubFirmwareVersion());
+        }
     }
 
     private void record(Map<Component, Versions> installed, FirmwareTarget target, Short sensorType, Long version) {

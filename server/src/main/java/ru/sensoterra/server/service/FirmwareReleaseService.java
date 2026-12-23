@@ -94,9 +94,14 @@ public class FirmwareReleaseService {
     @Transactional
     public void delete(long id) {
         FirmwareRelease release = requireRelease(id);
-        if (release.isPublicAvailable() || release.isWithdrawn() || release.isDispatchPrepared()) {
+        if (!release.isWithdrawn() && (release.isPublicAvailable() || release.isDispatchPrepared())) {
             throw new HttpStatusException(HttpStatus.CONFLICT,
-                    "Удалить можно только черновик без отправок на устройства");
+                    "Удалить можно отозванную прошивку или черновик без отправок на устройства");
+        }
+        boolean pending = !em.createQuery("SELECT d.token FROM FirmwareDownload d WHERE d.release.id = :id")
+                .setParameter("id", id).setMaxResults(1).getResultList().isEmpty();
+        if (pending) {
+            throw new HttpStatusException(HttpStatus.CONFLICT, "Прошивка ещё используется в пакете обновления");
         }
         em.remove(em.find(FirmwareBinary.class, id));
         em.remove(release);
@@ -126,7 +131,7 @@ public class FirmwareReleaseService {
             return new ReleaseView(release.getId(), release.getTarget(), release.getSensorType(), release.getVersion(),
                     release.getFileName(), release.getSha256(), release.getChangeNotes(), release.isPublicAvailable(),
                     release.isWithdrawn(),
-                    !release.isWithdrawn() && !release.isPublicAvailable() && !release.isDispatchPrepared());
+                    release.isWithdrawn() || (!release.isPublicAvailable() && !release.isDispatchPrepared()));
         }
     }
 }

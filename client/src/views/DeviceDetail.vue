@@ -7,7 +7,7 @@
         {{ isOnline ? 'онлайн' : 'офлайн' }}
       </span>
       <HeaderActions>
-        <button v-if="pageReady && firmwareVersions" type="button" role="menuitem" aria-haspopup="dialog"
+        <button v-if="pageReady && isBlock && supportsFirmwareUpdates(device?.mainFirmwareVersion)" type="button" role="menuitem" aria-haspopup="dialog"
           @click="sharingDialog = 'firmware'">
           <DeviceSharingIcon kind="firmware" class="menu-icon" />
           Проверить обновления
@@ -407,7 +407,7 @@ import { getDevice, getDeviceRelays, getDeviceSensors, getDeviceRegisteredSensor
 import { getBlockName, setBlockName, getIndividualName, setIndividualName, getFieldName, getFieldUnit, isFieldHidden, isVaccHidden, setVaccVisible } from '../store/settings'
 import { fmtEventTimeWithZone, fmtAgo, zoneLabel, msToZoneInput, zoneInputToMs, fmtMeasurementInterval } from '../utils/datetime'
 import { computeDowntimes } from '../utils/uptime'
-import { formatFirmwareVersions } from '../utils/firmware'
+import { formatFirmwareVersions, supportsFirmwareUpdates } from '../utils/firmware'
 import { onWsMessage, pushNotification, connectWs } from '../store/notifications'
 import { auth, rememberDeviceAccess, rememberDeviceOwner, rememberPayment, isDevicePaid, canControlRole, isOwnerRole } from '../store/auth'
 import { loadCalibration, calibrationFor } from '../store/calibration'

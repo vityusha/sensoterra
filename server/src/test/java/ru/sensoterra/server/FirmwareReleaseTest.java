@@ -111,28 +111,41 @@ class FirmwareReleaseTest {
         String adminToken = (String) admin.get("token");
         long matchingDeviceId = deviceId + 1;
         long differentTypeDeviceId = deviceId + 2;
+        long legacyDeviceId = deviceId + 3;
         var account = http.retrieve(HttpRequest.GET("/api/auth/me").bearerAuth(adminToken), Map.class);
-        for (long id : List.of(deviceId, matchingDeviceId, differentTypeDeviceId)) {
+        for (long id : List.of(deviceId, matchingDeviceId, differentTypeDeviceId, legacyDeviceId)) {
             http.exchange(HttpRequest.POST("/api/test/admin/users/" + account.get("id") + "/devices",
                     Map.of("chipId", id, "deviceType", "INDIVIDUAL_SENSOR", "accessRole", "OWNER"))
                     .bearerAuth(adminToken));
-            recordSensor(id, (short) (id == differentTypeDeviceId ? 0 : 1));
+            recordSensor(id, (short) (id == differentTypeDeviceId ? 0 : 1), id == legacyDeviceId ? 29999L : 30000L);
         }
 
         byte[] binary = {2, 0, 7};
         var body = MultipartBody.builder()
                 .addPart("target", "ESP_SENSORA")
                 .addPart("sensorType", "1")
-                .addPart("version", "10203")
+                .addPart("version", "30203")
                 .addPart("changeNotes", "Dispatch test")
                 .addPart("file", "sensor.bin", MediaType.APPLICATION_OCTET_STREAM_TYPE, binary).build();
         var release = http.retrieve(HttpRequest.POST("/api/admin/firmware", body)
                 .contentType(MediaType.MULTIPART_FORM_DATA_TYPE).bearerAuth(adminToken), ReleaseView.class);
         when(mqtt.isConnected()).thenReturn(true);
+        var stmBody = MultipartBody.builder()
+                .addPart("target", "STM_SENSORA")
+                .addPart("sensorType", "1")
+                .addPart("version", "30203")
+                .addPart("changeNotes", "STM threshold test")
+                .addPart("file", "stm.bin", MediaType.APPLICATION_OCTET_STREAM_TYPE, binary).build();
+        http.retrieve(HttpRequest.POST("/api/admin/firmware", stmBody)
+                .contentType(MediaType.MULTIPART_FORM_DATA_TYPE).bearerAuth(adminToken), ReleaseView.class);
         when(mqtt.publishRetained(anyString(), anyString())).thenReturn(true);
 
         String endpoint = "/api/devices/" + deviceId + "/firmware";
         var check = http.retrieve(HttpRequest.GET(endpoint).bearerAuth(adminToken), FirmwareUpdateService.CheckResult.class);
+        assertEquals(List.of(release.id()), check.offers().stream().map(offer -> offer.release().id()).toList());
+        var legacyCheck = http.retrieve(HttpRequest.GET("/api/devices/" + legacyDeviceId + "/firmware")
+                .bearerAuth(adminToken), FirmwareUpdateService.CheckResult.class);
+        assertTrue(legacyCheck.offers() == null || legacyCheck.offers().isEmpty());
         assertEquals(List.of(matchingDeviceId), check.peers().stream().map(FirmwareUpdateService.Peer::deviceId).toList());
         assertEquals(HttpStatus.OK, http.exchange(HttpRequest.POST(endpoint,
                 Map.of("releaseIds", List.of(release.id()), "allDevices", true)).bearerAuth(adminToken)).getStatus());
@@ -140,9 +153,10 @@ class FirmwareReleaseTest {
         verify(mqtt).publishRetained(eq(deviceId + "/FIRMWARE"), payload.capture());
         verify(mqtt).publishRetained(eq(matchingDeviceId + "/FIRMWARE"), anyString());
         verify(mqtt, never()).publishRetained(eq(differentTypeDeviceId + "/FIRMWARE"), anyString());
+        verify(mqtt, never()).publishRetained(eq(legacyDeviceId + "/FIRMWARE"), anyString());
         var command = json.readValue(payload.getValue(), FirmwareUpdateService.Package.class).updates().getFirst();
         assertEquals((short) 1, command.sensorType());
-        assertEquals(10203L, command.version());
+        assertEquals(30203L, command.version());
         assertEquals(release.sha256(), command.sha256());
         URI link = URI.create(command.url());
         assertEquals("https://firmware.example.test", link.getScheme() + "://" + link.getHost());
@@ -158,15 +172,22 @@ class FirmwareReleaseTest {
         var withdrawn = http.retrieve(HttpRequest.PUT(releasePath + "/withdraw", Map.of())
                 .bearerAuth(adminToken), ReleaseView.class);
         assertTrue(withdrawn.withdrawn());
+        assertTrue(withdrawn.canDelete());
         assertFalse(withdrawn.publicAvailable());
         var refreshed = http.retrieve(HttpRequest.GET(endpoint).bearerAuth(adminToken), FirmwareUpdateService.CheckResult.class);
         assertTrue(refreshed.offers() == null || refreshed.offers().isEmpty());
+        assertEquals(HttpStatus.CONFLICT, assertThrows(HttpClientResponseException.class,
+                () -> http.exchange(HttpRequest.DELETE(releasePath).bearerAuth(adminToken))).getStatus());
+        processor.process(matchingDeviceId + "/FIRMWARE", "", false);
+        assertEquals(HttpStatus.NO_CONTENT, http.exchange(
+                HttpRequest.DELETE(releasePath).bearerAuth(adminToken)).getStatus());
     }
 
-    private void recordSensor(long deviceId, short type) {
+    private void recordSensor(long deviceId, short type, long mainVersion) {
         var sensor = new TelemetryService.SensorData();
         sensor.sensorType = type;
-        sensor.mainFirmwareVersion = 10000L;
+        sensor.mainFirmwareVersion = mainVersion;
+        sensor.subFirmwareVersion = mainVersion < 30000L ? 30001L : 29999L;
         telemetry.onSensorEvent(deviceId, deviceId, sensor, Instant.now());
     }
 }

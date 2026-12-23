@@ -1,3 +1,7 @@
+export function supportsFirmwareUpdates(mainFirmwareVersion) {
+  return mainFirmwareVersion >= 30000
+}
+
 export function formatFirmwareVersions({ mainFirmwareVersion, subFirmwareVersion } = {}) {
   return [mainFirmwareVersion, subFirmwareVersion]
     .filter(version => version != null)
