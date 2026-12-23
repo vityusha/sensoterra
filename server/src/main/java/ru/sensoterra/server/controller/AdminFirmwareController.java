@@ -45,4 +45,15 @@ public class AdminFirmwareController {
 
     @Serdeable
     public record Availability(boolean publicAvailable) {}
+
+    @Put("/{id}/withdraw")
+    public ReleaseView withdraw(long id) {
+        return firmware.withdraw(id);
+    }
+
+    @Delete("/{id}")
+    @Status(io.micronaut.http.HttpStatus.NO_CONTENT)
+    public void delete(long id) {
+        firmware.delete(id);
+    }
 }

@@ -47,11 +47,17 @@
         <p>{{ release.fileName }}</p>
         <p class="changes">{{ release.changeNotes }}</p>
         <p class="checksum">SHA-256 {{ release.sha256 }}</p>
-        <label>
+        <p v-if="release.withdrawn">Отозвана</p>
+        <label v-else>
           <input type="checkbox" :checked="release.publicAvailable" :disabled="busy"
             @change="setAvailability(release, $event)">
           Доступна всем
         </label>
+        <div v-if="!release.withdrawn" class="release-actions">
+          <button type="button" class="btn small" :disabled="busy" @click="changeRelease(release, false)">Отозвать</button>
+          <button v-if="release.canDelete" type="button" class="btn small" :disabled="busy"
+            @click="changeRelease(release, true)">Удалить</button>
+        </div>
       </li>
     </ul>
   </div>
@@ -128,9 +134,33 @@ async function setAvailability(release, event) {
     const { data } = await api.put(`/admin/firmware/${release.id}/availability`,
       { publicAvailable: event.target.checked })
     release.publicAvailable = data.publicAvailable
+    release.canDelete = data.canDelete
   } catch (e) {
     event.target.checked = release.publicAvailable
     error.value = e.response?.data?.message || 'Не удалось изменить доступность'
+  } finally {
+    busy.value = false
+  }
+}
+async function changeRelease(release, remove) {
+  const prompt = remove
+    ? 'Удалить файл и запись? Подтвердите, что прошивку ещё не отправляли на устройства.'
+    : 'Отозвать прошивку? Она исчезнет из доступных обновлений. Уже отправленные пакеты останутся в очереди.'
+  if (!window.confirm(prompt)) return
+
+  busy.value = true
+  error.value = ''
+  try {
+    const url = `/admin/firmware/${release.id}`
+    if (remove) {
+      await api.delete(url)
+      releases.value = releases.value.filter(item => item.id !== release.id)
+    } else {
+      const { data } = await api.put(`${url}/withdraw`)
+      Object.assign(release, data)
+    }
+  } catch (e) {
+    error.value = e.response?.data?.message || (remove ? 'Не удалось удалить прошивку' : 'Не удалось отозвать прошивку')
   } finally {
     busy.value = false
   }
@@ -171,6 +201,7 @@ async function setAvailability(release, event) {
 .release-list li { min-width: 0; color: var(--text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 .release-list h3 { margin: 0; color: var(--text-strong); font-size: 0.9rem; }
 .release-list p { margin: 0.5rem 0; }
+.release-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 .changes { white-space: pre-wrap; overflow-wrap: anywhere; }
 .checksum { overflow-wrap: anywhere; }
 </style>

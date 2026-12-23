@@ -124,7 +124,9 @@ public class FirmwareUpdateService {
 
     private List<ReleaseView> visibleReleases() {
         boolean admin = access.isAdmin();
-        return releases.list().stream().filter(release -> admin || release.publicAvailable()).toList();
+        return releases.list().stream()
+                .filter(release -> !release.withdrawn() && (admin || release.publicAvailable()))
+                .toList();
     }
 
     private List<Offer> candidates(Device device, List<ReleaseView> catalog) {

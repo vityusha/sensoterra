@@ -36,4 +36,9 @@ public class FirmwareRelease {
     @Column(name = "public_available", nullable = false)
     private boolean publicAvailable;
 
+    @Column(nullable = false)
+    private boolean withdrawn;
+
+    @Column(name = "dispatch_prepared", nullable = false)
+    private boolean dispatchPrepared;
 }

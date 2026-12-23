@@ -5,6 +5,7 @@ import io.micronaut.http.exceptions.HttpStatusException;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import ru.sensoterra.server.entity.FirmwareBinary;
 import ru.sensoterra.server.entity.FirmwareRelease;
@@ -75,12 +76,34 @@ public class FirmwareReleaseService {
     @Transactional
     public ReleaseView setAvailability(long id, boolean available) {
         FirmwareRelease release = requireRelease(id);
+        if (release.isWithdrawn()) {
+            throw new HttpStatusException(HttpStatus.CONFLICT, "Прошивка отозвана");
+        }
         release.setPublicAvailable(available);
         return ReleaseView.from(release);
     }
 
+    @Transactional
+    public ReleaseView withdraw(long id) {
+        FirmwareRelease release = requireRelease(id);
+        release.setWithdrawn(true);
+        release.setPublicAvailable(false);
+        return ReleaseView.from(release);
+    }
+
+    @Transactional
+    public void delete(long id) {
+        FirmwareRelease release = requireRelease(id);
+        if (release.isPublicAvailable() || release.isWithdrawn() || release.isDispatchPrepared()) {
+            throw new HttpStatusException(HttpStatus.CONFLICT,
+                    "Удалить можно только черновик без отправок на устройства");
+        }
+        em.remove(em.find(FirmwareBinary.class, id));
+        em.remove(release);
+    }
+
     FirmwareRelease requireRelease(long id) {
-        FirmwareRelease release = em.find(FirmwareRelease.class, id);
+        FirmwareRelease release = em.find(FirmwareRelease.class, id, LockModeType.PESSIMISTIC_WRITE);
         if (release == null) {
             throw new HttpStatusException(HttpStatus.NOT_FOUND, "Прошивка не найдена");
         }
@@ -97,10 +120,13 @@ public class FirmwareReleaseService {
 
     @Serdeable
     public record ReleaseView(long id, FirmwareTarget target, Short sensorType, long version, String fileName,
-                              String sha256, String changeNotes, boolean publicAvailable) {
+                              String sha256, String changeNotes, boolean publicAvailable,
+                              boolean withdrawn, boolean canDelete) {
         static ReleaseView from(FirmwareRelease release) {
             return new ReleaseView(release.getId(), release.getTarget(), release.getSensorType(), release.getVersion(),
-                    release.getFileName(), release.getSha256(), release.getChangeNotes(), release.isPublicAvailable());
+                    release.getFileName(), release.getSha256(), release.getChangeNotes(), release.isPublicAvailable(),
+                    release.isWithdrawn(),
+                    !release.isWithdrawn() && !release.isPublicAvailable() && !release.isDispatchPrepared());
         }
     }
 }
