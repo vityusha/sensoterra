@@ -66,7 +66,7 @@ Only SSH, 80 and 443 are open to the internet. Everything else listens on loopba
 fail2ban jails ([`deploy/host/fail2ban/`](../deploy/host/fail2ban/)):
 
 - **`sshd`**: 5 failed SSH logins in 10 minutes. Reads `/var/log/auth.log`, or journald where there is no rsyslog (Debian 12). The deploy key logs in on the first try, so GitHub Actions is never banned.
-- **`sensoterra-auth`**: 10 failed app logins in 10 minutes. It matches `401`/`403`/`429` on `/api/auth/login`, `/oauth/google`, `/oauth/yandex`, `/password` and the admin 2FA steps `/api/auth/mfa/*` in the host nginx access log. `429` means the nginx `limit_req` (5/min) already fired; fail2ban then blocks the whole IP, not just the login endpoint.
+- **`sensoterra-auth`**: 10 failed app logins in 10 minutes. It matches `401`/`403`/`429` on `/api/auth/login`, `/api/auth/oauth/google`, `/api/auth/oauth/yandex`, `/api/auth/password` and the admin 2FA steps `/api/auth/mfa/*` in the host nginx access log. `429` means the nginx `limit_req` (5/min) already fired; fail2ban then blocks the whole IP, not just the login endpoint.
 - **Ban length**: 1 hour, doubling for repeat offenders up to 1 week (`bantime.increment`). Loopback is never banned; add your own addresses with `IGNOREIP`.
 
 The bans use the client address nginx sees (`$remote_addr`). That is correct while host nginx faces the internet directly. Behind a CDN or proxy (e.g. Cloudflare), nginx needs `real_ip` set up first, otherwise fail2ban would ban the proxy.
@@ -171,8 +171,8 @@ COMPOSE exec -e JAVA_OPTS=-Xmx128m server /app/bin/sensoterra-server admin creat
 - **First install:** after the first successful deploy, create the admin with the command above, then sign in at `https://<domain>`. The login page asks to set up the authenticator app (QR code) and shows ten recovery codes once — keep them outside the phone (password manager, paper).
 - **Lost phone:** sign in with a recovery code; if none is left, `admin reset-2fa <username>` and set the app up again on the next sign-in. Forgotten password: `admin reset-password <username>`.
 - **Promote / demote:** `admin promote <username>` / `admin demote <username>`. The web UI can only demote, disable or delete admins; it cannot create or promote one.
-- 2FA is always on in production: the `prod` profile pins `sensoterra.security.admin-mfa: true` and the server refuses to start with it off. Admin sessions last 1 h (renewed while active), 12 h at most.
-- Every admin sign-in step (including wrong codes) and admin action is in the "Журнал администраторов" section of the users page (table `admin_audit`); CLI changes are logged there with ip `cli`.
+- The `prod` profile pins `sensoterra.security.admin-mfa: true`. The server refuses to start with 2FA disabled. Both the admin token and session expire within **30 minutes of sign-in**. Refreshing the token cannot extend that deadline.
+- The **Журнал администраторов** section of the users page (`admin_audit`) records sign-in events, including failed MFA checks, and selected actions such as user changes and device key access. CLI changes use `cli` in the IP field. Firmware uploads, availability changes, dispatches, withdrawals and deletions are outside this journal.
 
 ### Admin 2FA rollout (migration `V4__admin_mfa.sql`)
 
@@ -224,12 +224,32 @@ Once the release with migration `V3__device_owner.sql` is deployed, do these on 
 
 ## Device firmware updates
 
-Set `SENSOTERRA_FIRMWARE_BASE_URL` in `.env` to the public HTTPS origin of the application,
-without a path. Apply the updated host nginx configuration so firmware download links stay
-out of access logs. The compose client nginx also excludes these links.
+### Configure delivery
 
-Each device must be allowed to subscribe to its own `<ID>/FIRMWARE` MQTT topic and publish
-its acknowledgement there. Limit access to that topic to the device and the service, since
-the retained message contains links to the binaries, including test releases. Devices should
-verify SHA-256 before using a downloaded binary and clear the topic with an empty retained
-message after validating every file in the package.
+1. In `/opt/sensoterra/.env`, set `SENSOTERRA_FIRMWARE_BASE_URL` to the public HTTPS origin of the application, without a path. Apply it with `COMPOSE up -d --no-build server` (see [Operations](#operations)).
+2. Update the host site from [the nginx template](../deploy/nginx-host.conf), then run `sudo nginx -t && sudo systemctl reload nginx`. Both nginx layers must exclude `/api/firmware/download/` from access logs. Anyone with a valid link can download the binary without signing in.
+3. Allow each device to subscribe and publish only on its own firmware topic (`<chipId>/FIRMWARE` for the block or standalone sensor). Restrict that topic to the device and the server. The retained package contains download links, including links to private test releases.
+
+### Manage releases
+
+In **Прошивки**, upload a [compatible release](../README.md#device-firmware-updates). It starts private. Test it on a device you control before enabling **Доступна всем**. Publishing makes the release available for selection. Sending is a separate action.
+
+| Action | Effect |
+|---|---|
+| Clear **Доступна всем** | Hide the release from regular users. Admins can still test it or publish it again. |
+| **Отозвать** | Exclude the release from new offers for everyone, including admins. You cannot publish it again. The record and binary remain until deletion. |
+| **Удалить** | Delete the record and binary for a withdrawn release or a private draft with no recorded dispatch preparation. The server blocks deletion while any pending package references the release. |
+
+**Withdrawal leaves pending packages and their download links active.** It cannot stop a device from installing a package it already received.
+
+If **Удалить** returns HTTP 409 with “Прошивка ещё используется в пакете обновления”, wait for every affected device to acknowledge its package, then retry. The button can appear before the last acknowledgement. If a private release has already been prepared for dispatch, withdraw it before deletion, even if MQTT publication failed.
+
+### Send and verify a package
+
+If **Проверить обновления** is missing, check the installed main ESP version (`ver_main` ≥ 3.0.0). For a registered sensor, both the block and the sensor must meet this minimum. If only a secondary update is missing, also check that component’s `ver_sub` (≥ 3.0.0) and the [target and sensor type](../README.md#device-firmware-updates).
+
+Open **Проверить обновления**, select the updates and choose **Отправить обновление**. Check the result for each device. A successful send means the server published a retained MQTT package. To confirm installation, check the firmware versions the device reports after the update.
+
+- Each device can have one pending package. If publication fails after preparation, restore MQTT connectivity and retry the same set of releases while they are still offered. The server reuses the existing links. A different set is blocked until the pending package clears.
+- The device should verify the SHA-256 of every file, then publish an empty retained message on the same topic. When the server receives this live acknowledgement, it removes the pending package and invalidates its links.
+- If the queue stays blocked, check the broker connection, topic permissions and acknowledgement delivery. Links have no time-based expiry. Clearing the retained message while the server is disconnected can leave the database entry pending.
