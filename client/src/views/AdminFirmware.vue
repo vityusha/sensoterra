@@ -53,8 +53,9 @@
             @change="setAvailability(release, $event)">
           Доступна всем
         </label>
-        <div v-if="!release.withdrawn" class="release-actions">
-          <button type="button" class="btn small" :disabled="busy" @click="changeRelease(release, false)">Отозвать</button>
+        <div v-if="!release.withdrawn || release.canDelete" class="release-actions">
+          <button v-if="!release.withdrawn" type="button" class="btn small" :disabled="busy"
+            @click="changeRelease(release, false)">Отозвать</button>
           <button v-if="release.canDelete" type="button" class="btn small" :disabled="busy"
             @click="changeRelease(release, true)">Удалить</button>
         </div>
@@ -143,9 +144,12 @@ async function setAvailability(release, event) {
   }
 }
 async function changeRelease(release, remove) {
-  const prompt = remove
-    ? 'Удалить файл и запись? Подтвердите, что прошивку ещё не отправляли на устройства.'
-    : 'Отозвать прошивку? Она исчезнет из доступных обновлений. Уже отправленные пакеты останутся в очереди.'
+  let prompt = 'Отозвать прошивку? Она исчезнет из доступных обновлений. Уже отправленные пакеты останутся в очереди.'
+  if (remove) {
+    prompt = release.withdrawn
+      ? 'Удалить отозванную прошивку и её файл из базы?'
+      : 'Удалить файл и запись? Подтвердите, что прошивку ещё не отправляли на устройства.'
+  }
   if (!window.confirm(prompt)) return
 
   busy.value = true

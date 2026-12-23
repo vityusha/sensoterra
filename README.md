@@ -1,6 +1,6 @@
 # Sensoterra
 
-Sensoterra is an IoT platform for managing devices, sensors, telemetry, calibration, relays, user access, and administration. It consists of two independently built applications:
+Sensoterra is an IoT platform for managing devices, sensors, telemetry, calibration, relays, alarms, firmware updates, and user access. The two applications build independently.
 
 - `server/` — Java 21, Micronaut 4, Gradle 8.14.5, PostgreSQL/TimescaleDB.
 - `client/` — Vue 3, Vite 6, JavaScript.
@@ -28,7 +28,7 @@ SENSOTERRA_MQTT_USERNAME=
 SENSOTERRA_MQTT_PASSWORD=
 ```
 
-The server reads environment variables from its process. Docker Compose reads `.env` automatically for the database container; export the variables into your shell before starting the server.
+Docker Compose reads the root `.env` and passes settings to the containers. For a host-side Gradle run, export the variables from the repository root in the terminal where you will start the server.
 
 PowerShell:
 
@@ -117,7 +117,9 @@ sensoterra-server admin list                       list admins and their 2FA sta
 
 Run it as `docker compose exec server /app/bin/sensoterra-server admin ...` or `./gradlew run --args="admin ..."`. The database schema must exist (start the server once so Flyway runs).
 
-Every admin signs in with a second factor (TOTP): on the first sign-in the login page shows a QR code for an authenticator app (Google Authenticator, Yandex Key, Aegis, 1Password, ...) and then ten one-time recovery codes. Google/Yandex sign-in of an admin asks for the code too. Admin sessions are short: the token and session expire within 30 minutes of sign-in. Admin sign-ins and admin actions are listed at the bottom of the users page.
+Every admin signs in with a second factor (TOTP). On the first sign-in the login page shows a QR code for an authenticator app (Google Authenticator, Yandex Key, Aegis, 1Password, ...) and then ten one-time recovery codes. Google/Yandex sign-in of an admin asks for the code too. The users page shows sign-in events and selected administrative actions. The journal excludes firmware operations.
+
+Admin tokens and sessions expire within 30 minutes of sign-in, even while active. Regular users receive a token valid for up to 7 days. The client refreshes it during activity, up to 30 days from sign-in.
 
 For local development the second factor can be switched off with `SENSOTERRA_ADMIN_MFA=false`; the `prod` profile ignores it and refuses to start if 2FA is disabled any other way.
 
@@ -143,7 +145,16 @@ cd server
 
 ## Database migrations
 
-The migration directory currently contains one consolidated baseline (`V1__init.sql`) for fresh databases. Existing databases with the former V1–V30 migration history are not compatible with this baseline and must be recreated or manually rebased before starting this version. After deploying the baseline, add future schema changes as new versioned migration files; do not edit an already-applied migration.
+Flyway applies [the versioned migrations](server/src/main/resources/db/migration/) in order on startup. Fresh databases start with the consolidated `V1__init.sql` baseline. Databases with the former V1–V30 history must be recreated or manually rebased before starting this version. Add schema changes in a new migration after the highest existing version. Never edit a migration that has already run.
+
+| Versions | Changes after the baseline |
+|---|---|
+| V2 | TimescaleDB retention, compression and continuous aggregates |
+| V3–V5 | Device ownership, admin MFA and audit log, owner consent for admin access |
+| V6–V12 | Alarm history and read state, sensor batteries, V0–V3 thresholds, alarm modes and threshold sides |
+| V13–V16 | Preserve command history on sensor deletion, update the Li-ion warning threshold, store device locations and deduplicate numbered relay events |
+| V17–V19 | Block and sensor firmware information, battery runtime at the start of a low-battery alarm |
+| V20–V22 | Firmware releases and binaries, pending packages and download tokens, withdrawal and deletion rules |
 
 `V2__retention.sql` adds TimescaleDB data lifecycle policies:
 
@@ -165,6 +176,33 @@ Database settings use `DB_URL`, `DB_USER`, and `DB_PASSWORD`. `SENSOTERRA_ADMIN_
 Google sign-in is disabled by default. Enable it with `GOOGLE_OAUTH_ENABLED=true` and set `GOOGLE_CLIENT_ID`.
 
 Yandex ID sign-in is disabled by default too. Create an app at [oauth.yandex.ru](https://oauth.yandex.ru/) (platform "Web services"), grant it access to the login and the email address, and add `<site origin>/oauth/yandex` as a Redirect URI (e.g. `http://localhost:3000/oauth/yandex` for local development). Then set `YANDEX_OAUTH_ENABLED=true`, `YANDEX_CLIENT_ID` and `YANDEX_CLIENT_SECRET`. The server exchanges the code itself, so the secret stays on the server.
+
+## Device firmware updates
+
+Set `SENSOTERRA_FIRMWARE_BASE_URL` to an HTTPS origin reachable by the devices (for example, `https://devices.example.org`). The origin must serve `/api/firmware/download/` and contain no credentials, path, query or fragment. You can upload releases and check for updates without this setting. Sending a package requires both a valid origin and a connected MQTT broker.
+
+1. As an admin, open **Прошивки** (`/admin/firmware`). Select the target, enter the version as `X.Y.Z` (Y and Z from 0 to 99), add release notes and upload a file of 1 to 1,048,576 bytes (1 MiB). The version must be unique for the target and sensor type.
+2. A new release is visible only to admins. Enable **Доступна всем** to offer it to regular users with compatible devices. See [release and delivery procedures](docs/INSTALL-prod.md#device-firmware-updates) for retries, deletion and withdrawal.
+3. Open **Проверить обновления** on the block or standalone sensor page. The menu item appears when the device reports an installed main ESP version of **3.0.0 or later**. Viewing offers requires read access. Sending a package requires control. The optional bulk action also sends matching updates to other compatible devices of the same kind that you own and can control.
+
+| Device | `ver_main` target | `ver_sub` target | Required sensor type |
+|---|---|---|---|
+| Block | `ESP_MAIN` | `ESP_SUB` | Leave empty |
+| Standalone sensor | `ESP_SENSORA` | `STM_SENSORA` | Exact match, 0–32767 |
+| Sensor registered to a block | `ESP_SENSORB` | `STM_SENSORB` | Exact match, 0–32767 |
+
+The **3.0.0** minimum applies to installed firmware. Uploading a newer release cannot enable OTA on an older device.
+
+- A missing or older `ver_main` excludes the entire device. For a block, this also excludes all its registered sensors. Each registered sensor must independently report `ver_main` ≥ 3.0.0.
+- The secondary component (block ESP or sensor STM) also needs its own `ver_sub` ≥ 3.0.0. An older or missing `ver_sub` leaves the main ESP eligible.
+
+For each target and sensor type, the server offers the latest visible release that upgrades at least one eligible component without downgrading another.
+
+## Soil moisture chart and CSV export
+
+On the soil moisture (`V0`) statistics page, admins can view the raw ADC chart and choose **Скачать CSV**. Enter the export range in the time zone shown next to the fields. The range is independent of the chart selection.
+
+`GET /api/telemetry/sensor/moisture.csv` accepts `deviceId`, `sensorChipId`, `since` and `to`. Both endpoints of the time range are inclusive. The semicolon-delimited UTF-8 file contains UTC timestamps, raw ADC readings, moisture percentages calculated with the current calibration or defaults, and air temperature in °C. If the range exceeds 100,000 rows, the server rejects the request. Split the export into shorter periods.
 
 ## Local Copernicus archive
 
